@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { assertAdmin, assertPatient } from "@/lib/auth";
 import { sendEmail } from "@/lib/email";
 import { notifyUser } from "@/lib/notify";
+import { sendPushToUser } from "@/lib/push";
 import type { ActionResult } from "./patients";
 import type { DayStatus } from "@/lib/supabase/database.types";
 
@@ -263,6 +264,27 @@ export async function markProgramDay(
       })
       .eq("id", programId);
 
+    // Notify the patient that their day was logged (in-app bell + push).
+    const { data: patient } = await supabase
+      .from("patients")
+      .select("profile_id")
+      .eq("id", patientId)
+      .maybeSingle();
+    if (patient?.profile_id) {
+      const when =
+        startedAt && endedAt ? ` (${startedAt}–${endedAt})` : "";
+      await notifyUser(supabase, {
+        recipientId: patient.profile_id,
+        type: "system",
+        title: status === "completed" ? "Session completed ✅" : "Day skipped",
+        body:
+          status === "completed"
+            ? `Khushboo logged Day ${program.current_day} as completed${when}.`
+            : `Day ${program.current_day} was marked as skipped.`,
+        link: "/portal/plan",
+      });
+    }
+
     revalidatePath(`/admin/patients/${patientId}`);
     revalidatePath("/portal");
     return { ok: true };
@@ -284,6 +306,47 @@ export async function requestSkipDay(
       p_note: note ?? null,
     });
     if (error) return { ok: false, error: error.message };
+
+    // The RPC writes the admin's in-app notification itself (bypassing app
+    // code), so send the matching Web Push to the admin here.
+    try {
+      const admin = createAdminClient();
+      const { data: prog } = await admin
+        .from("treatment_programs")
+        .select("patient_id, current_day")
+        .eq("id", programId)
+        .maybeSingle();
+      const { data: adminRole } = await admin
+        .from("user_roles")
+        .select("user_id")
+        .eq("role", "admin")
+        .maybeSingle();
+      if (prog && adminRole?.user_id) {
+        const { data: pat } = await admin
+          .from("patients")
+          .select("full_name")
+          .eq("id", prog.patient_id)
+          .maybeSingle();
+        const who = pat?.full_name ?? "A patient";
+        await sendPushToUser(adminRole.user_id, {
+          title: "Skip requested",
+          body: `${who} requested to skip Day ${prog.current_day}.`,
+          url: `/admin/patients/${prog.patient_id}`,
+        });
+        // Email the admin too (reliable channel; mirrors new-appointment).
+        const adminEmail = process.env.ADMIN_EMAIL;
+        if (adminEmail) {
+          await sendEmail({
+            to: adminEmail,
+            subject: `Skip requested — ${who}`,
+            html: `<p>${who} requested to skip <strong>Day ${prog.current_day}</strong>.</p><p>Open their profile in the admin app to confirm or override.</p>`,
+          });
+        }
+      }
+    } catch {
+      /* best-effort — never fail the skip request over a notification */
+    }
+
     revalidatePath("/portal");
     revalidatePath("/portal/exercises");
     return { ok: true };
