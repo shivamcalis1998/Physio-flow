@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { TreatmentStatusBadge } from "@/components/shared/status-badge";
 import { PatientFilters } from "@/components/admin/patient-filters";
+import { PeriodFilter } from "@/components/admin/period-filter";
 import { PatientActions } from "@/components/admin/patient-actions";
 import { AddPatientButton } from "@/components/admin/add-patient-button";
 import { PersonAvatar } from "@/components/shared/person-avatar";
@@ -29,6 +30,20 @@ interface SearchParams {
   q?: string;
   status?: string;
   diagnosis?: string;
+  period?: string;
+}
+
+function periodRange(period: string): { from: string; to: string } | null {
+  const now = new Date();
+  const toStr = now.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  if (period === "all") return null;
+  if (period === "week") {
+    const s = new Date(now);
+    s.setDate(now.getDate() - 6);
+    return { from: s.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), to: toStr };
+  }
+  const s = new Date(now.getFullYear(), now.getMonth(), 1);
+  return { from: s.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), to: toStr };
 }
 
 export default async function PatientsPage({
@@ -37,6 +52,8 @@ export default async function PatientsPage({
   searchParams: SearchParams;
 }) {
   const supabase = createClient();
+  const period = searchParams.period ?? "month";
+  const range = periodRange(period);
 
   let query = supabase
     .from("patients")
@@ -71,6 +88,39 @@ export default async function PatientsPage({
   ).sort();
 
   const list = (patients as PatientRow[]) ?? [];
+  const patientIds = list.map((p) => p.id);
+
+  // Active program (for quick-mark) + completed-session counts for the period.
+  const activeProgram = new Map<string, { id: string; current_day: number }>();
+  const completedByPatient = new Map<string, number>();
+  if (patientIds.length) {
+    const [{ data: progs }, { data: dayRows }] = await Promise.all([
+      supabase
+        .from("treatment_programs")
+        .select("id, patient_id, current_day")
+        .in("patient_id", patientIds)
+        .eq("status", "active"),
+      (() => {
+        let dq = supabase
+          .from("program_days")
+          .select("status, program:treatment_programs(patient_id)");
+        if (range) dq = dq.gte("performed_on", range.from).lte("performed_on", range.to);
+        return dq;
+      })(),
+    ]);
+    for (const pr of (progs as { id: string; patient_id: string; current_day: number }[]) ?? []) {
+      activeProgram.set(pr.patient_id, { id: pr.id, current_day: pr.current_day });
+    }
+    for (const r of (dayRows as unknown as Array<{
+      status: string;
+      program: { patient_id: string } | null;
+    }>) ?? []) {
+      const pid = r.program?.patient_id;
+      if (pid && r.status === "completed") {
+        completedByPatient.set(pid, (completedByPatient.get(pid) ?? 0) + 1);
+      }
+    }
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -80,8 +130,12 @@ export default async function PatientsPage({
         actions={<AddPatientButton />}
       />
 
-      <Card className="p-4">
+      <Card className="space-y-3 p-4">
         <PatientFilters diagnoses={diagnoses} />
+        <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+          <span className="text-xs font-medium text-muted-foreground">Sessions in:</span>
+          <PeriodFilter />
+        </div>
       </Card>
 
       {list.length === 0 ? (
@@ -100,6 +154,7 @@ export default async function PatientsPage({
                 <TableHead>ID</TableHead>
                 <TableHead className="hidden md:table-cell">Diagnosis</TableHead>
                 <TableHead className="hidden lg:table-cell">Age</TableHead>
+                <TableHead>Sessions</TableHead>
                 <TableHead className="hidden sm:table-cell">Registered</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="w-10"></TableHead>
@@ -143,6 +198,12 @@ export default async function PatientsPage({
                     <TableCell className="hidden lg:table-cell">
                       {age != null ? `${age} yrs` : "—"}
                     </TableCell>
+                    <TableCell>
+                      <span className="font-semibold text-success">
+                        {completedByPatient.get(p.id) ?? 0}
+                      </span>
+                      <span className="text-xs text-muted-foreground"> done</span>
+                    </TableCell>
                     <TableCell className="hidden sm:table-cell text-muted-foreground">
                       {formatDate(p.registration_date)}
                     </TableCell>
@@ -150,7 +211,7 @@ export default async function PatientsPage({
                       <TreatmentStatusBadge status={p.treatment_status} />
                     </TableCell>
                     <TableCell>
-                      <PatientActions patient={p} />
+                      <PatientActions patient={p} program={activeProgram.get(p.id) ?? null} />
                     </TableCell>
                   </TableRow>
                 );

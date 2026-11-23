@@ -316,7 +316,12 @@ export default async function PatientProfilePage({ params }: { params: { id: str
             <h3 className="text-sm font-semibold text-muted-foreground">
               Chronological treatment history — newest first
             </h3>
-            <AddSessionDialog patientId={p.id} library={lib} diagnosis={p.diagnosis} />
+            <AddSessionDialog
+              patientId={p.id}
+              library={lib}
+              diagnosis={p.diagnosis}
+              lastSession={sessionList[0] ?? null}
+            />
           </div>
           <SessionTimeline sessions={sessionList} />
         </TabsContent>
