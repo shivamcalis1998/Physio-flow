@@ -508,28 +508,27 @@ export async function acceptSkipRequest(
       })
       .eq("id", programId);
 
-    // Remove this patient's scheduled appointments that fall in the skipped
-    // range (so they drop off the planner automatically).
-    const startUtc = new Date(`${from}T00:00:00`).toISOString();
-    const endExclusive = new Date(`${to}T00:00:00`);
-    endExclusive.setDate(endExclusive.getDate() + 1);
-    const { data: appts } = await supabase
+    // Remove this patient's scheduled appointments that fall on any skipped
+    // date (match by the appointment's clinic-timezone calendar date, so it
+    // works regardless of how the timestamp is stored).
+    const skipSet = new Set(dates);
+    const { data: scheduled } = await supabase
       .from("appointments")
-      .select("google_event_id")
+      .select("id, starts_at, google_event_id")
       .eq("patient_id", patientId)
-      .eq("status", "scheduled")
-      .gte("starts_at", startUtc)
-      .lt("starts_at", endExclusive.toISOString());
-    for (const a of (appts as { google_event_id: string | null }[]) ?? []) {
+      .eq("status", "scheduled");
+    const toRemove = ((scheduled as { id: string; starts_at: string; google_event_id: string | null }[]) ?? [])
+      .filter((a) =>
+        skipSet.has(
+          new Date(a.starts_at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+        )
+      );
+    for (const a of toRemove) {
       if (a.google_event_id) await syncDeleteEvent(a.google_event_id);
     }
-    await supabase
-      .from("appointments")
-      .delete()
-      .eq("patient_id", patientId)
-      .eq("status", "scheduled")
-      .gte("starts_at", startUtc)
-      .lt("starts_at", endExclusive.toISOString());
+    if (toRemove.length) {
+      await supabase.from("appointments").delete().in("id", toRemove.map((a) => a.id));
+    }
 
     const fmt = (d: string) =>
       new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", {

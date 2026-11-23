@@ -72,7 +72,15 @@ export default async function PlannerPage({
     .filter((r) => r.program?.patient_id)
     .map((r) => ({ patientId: r.program!.patient_id, date: r.performed_on }));
 
-  const list = (appts as ApptWithPatient[]) ?? [];
+  // Patients with an accepted skip on the day being viewed → hide them from the
+  // planner entirely (they are off that day, regardless of any old appointment).
+  const viewedDateStr = toDateInput(day);
+  const skippedViewed = new Set(
+    skips.filter((s) => s.date === viewedDateStr).map((s) => s.patientId)
+  );
+
+  const allAppts = (appts as ApptWithPatient[]) ?? [];
+  const list = allAppts.filter((a) => !(a.patient?.id && skippedViewed.has(a.patient.id)));
   const patientIds = Array.from(new Set(list.map((a) => a.patient?.id).filter(Boolean))) as string[];
 
   // Latest previous session per patient (for the pre-session summary).
