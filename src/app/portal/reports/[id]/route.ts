@@ -30,7 +30,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
 
   const { data: signed, error } = await supabase.storage
     .from("reports")
-    .createSignedUrl(report.file_path, 60);
+    .createSignedUrl(report.file_path, 60, { download: true });
 
   if (error || !signed) {
     return new NextResponse("Could not generate download link", { status: 500 });

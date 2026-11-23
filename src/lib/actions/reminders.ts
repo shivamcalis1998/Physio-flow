@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { assertAdmin } from "@/lib/auth";
+import { notifyUser } from "@/lib/notify";
 import type { ActionResult } from "./patients";
 import type { ReminderStatus } from "@/lib/supabase/database.types";
 
@@ -61,8 +62,8 @@ export async function createReminder(input: ReminderInput): Promise<ActionResult
         .eq("id", reminder.patient_id)
         .single();
       if (patient?.profile_id) {
-        await supabase.from("notifications").insert({
-          recipient_id: patient.profile_id,
+        await notifyUser(supabase, {
+          recipientId: patient.profile_id,
           type: reminder.type === "appointment" ? "appointment_reminder" : "follow_up",
           title: reminder.title,
           body: reminder.message,

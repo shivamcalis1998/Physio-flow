@@ -17,7 +17,7 @@ const nextConfig = {
     // @react-pdf/renderer v4 breaks when webpack bundles its reconciler
     // ("Component is not a constructor"). Loading it as a native Node module
     // in server code fixes PDF generation.
-    serverComponentsExternalPackages: ["@react-pdf/renderer"],
+    serverComponentsExternalPackages: ["@react-pdf/renderer", "web-push"],
   },
 };
 

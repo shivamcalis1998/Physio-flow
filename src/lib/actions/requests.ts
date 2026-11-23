@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertAdmin } from "@/lib/auth";
 import { sendEmail } from "@/lib/email";
+import { notifyUser } from "@/lib/notify";
 import type { ActionResult } from "./patients";
 import type { RequestStatus } from "@/lib/supabase/database.types";
 
@@ -105,8 +106,8 @@ export async function submitAppointmentRequest(input: BookingInput): Promise<Act
     .eq("role", "admin")
     .maybeSingle();
   if (adminRole?.user_id) {
-    await admin.from("notifications").insert({
-      recipient_id: adminRole.user_id,
+    await notifyUser(admin, {
+      recipientId: adminRole.user_id,
       type: "system",
       title: "New appointment request",
       body: `${parsed.data.full_name} requested an appointment${

@@ -4,11 +4,12 @@ import { getSession } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { getPracticeInfo } from "@/lib/queries/practice";
 import { PrescriptionDocument } from "@/lib/pdf/documents";
+import { pdfHeaders } from "@/lib/pdf/response";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: { planId: string } }
 ) {
   const session = await getSession();
@@ -57,9 +58,6 @@ export async function GET(
   );
 
   return new NextResponse(buffer as unknown as BodyInit, {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="prescription-${p.patient?.patient_code ?? "plan"}.pdf"`,
-    },
+    headers: pdfHeaders(req, `prescription-${p.patient?.patient_code ?? "plan"}.pdf`),
   });
 }

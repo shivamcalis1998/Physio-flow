@@ -4,10 +4,11 @@ import { assertPatient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { getPracticeInfo } from "@/lib/queries/practice";
 import { PrescriptionDocument } from "@/lib/pdf/documents";
+import { pdfHeaders } from "@/lib/pdf/response";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: Request, { params }: { params: { planId: string } }) {
+export async function GET(req: Request, { params }: { params: { planId: string } }) {
   let patientId: string;
   let patientInfo: { full_name: string; patient_code: string | null; date_of_birth: string | null; diagnosis: string | null };
   try {
@@ -59,9 +60,6 @@ export async function GET(_req: Request, { params }: { params: { planId: string 
   );
 
   return new NextResponse(buffer as unknown as BodyInit, {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="my-exercises.pdf"`,
-    },
+    headers: pdfHeaders(req, "my-exercises.pdf"),
   });
 }

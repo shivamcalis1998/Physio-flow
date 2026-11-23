@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { assertAdmin } from "@/lib/auth";
+import { notifyUser } from "@/lib/notify";
 import type { ActionResult } from "./patients";
 
 const planItemSchema = z.object({
@@ -73,8 +74,8 @@ export async function createExercisePlan(input: PlanInput): Promise<ActionResult
         .eq("id", plan.patient_id)
         .single();
       if (patient?.profile_id) {
-        await supabase.from("notifications").insert({
-          recipient_id: patient.profile_id,
+        await notifyUser(supabase, {
+          recipientId: patient.profile_id,
           type: "new_plan",
           title: "New exercise plan",
           body: `Khushboo has prescribed a new plan: ${plan.title}.`,

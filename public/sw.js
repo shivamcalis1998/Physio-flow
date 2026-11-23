@@ -1,13 +1,52 @@
 /**
- * PhysioFlow service worker — intentionally minimal.
+ * PhysioFlow service worker.
  *
- * Its only job is to make the app installable (an active fetch handler is
- * required for the browser install prompt). It deliberately does NOT cache
- * pages or API responses, because the app is live/realtime and stale cached
- * data would be misleading. Every request goes straight to the network.
+ * Responsibilities:
+ *  1. Make the app installable (an active fetch handler is required).
+ *  2. Receive Web Push messages and show OS notifications — so the installed
+ *     PWA notifies on the phone/desktop even when the app is closed.
+ *
+ * It deliberately does NOT cache pages/API responses: the app is live/realtime
+ * and stale cached data would be misleading. Every request hits the network.
  */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
-self.addEventListener("fetch", () => {
-  // No-op: let the network handle every request (no offline caching).
+
+// No offline caching — pass through to the network.
+self.addEventListener("fetch", () => {});
+
+// A push arrived from the server → show a notification.
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { title: "PhysioFlow", body: event.data ? event.data.text() : "" };
+  }
+  const title = data.title || "PhysioFlow";
+  const options = {
+    body: data.body || "",
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    tag: data.tag || undefined,
+    data: { url: data.url || "/" },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+// Tapping a notification focuses an open tab or opens the target URL.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ("focus" in client) {
+          client.navigate(url);
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(url);
+    })
+  );
 });

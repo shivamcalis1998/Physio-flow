@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertAdmin, assertPatient } from "@/lib/auth";
 import { sendEmail } from "@/lib/email";
+import { notifyUser } from "@/lib/notify";
 import type { ActionResult } from "./patients";
 import type { DayStatus } from "@/lib/supabase/database.types";
 
@@ -109,8 +110,8 @@ export async function acceptRequestAndStartProgram(
       .eq("id", patientId)
       .single();
     if (patient?.profile_id) {
-      await supabase.from("notifications").insert({
-        recipient_id: patient.profile_id,
+      await notifyUser(supabase, {
+        recipientId: patient.profile_id,
         type: "new_plan",
         title: "Your treatment program has started",
         body: "Khushboo has accepted your request. Log in to view your program.",
@@ -359,8 +360,8 @@ export async function completeProgram(
       .eq("id", patientId)
       .maybeSingle();
     if (patient?.profile_id) {
-      await supabase.from("notifications").insert({
-        recipient_id: patient.profile_id,
+      await notifyUser(supabase, {
+        recipientId: patient.profile_id,
         type: "system",
         title: "Program completed 🎉",
         body: "Your treatment program is complete. You can request a new program anytime.",
@@ -418,8 +419,8 @@ export async function requestNewProgram(): Promise<ActionResult> {
       .eq("role", "admin")
       .maybeSingle();
     if (adminRole?.user_id) {
-      await admin.from("notifications").insert({
-        recipient_id: adminRole.user_id,
+      await notifyUser(admin, {
+        recipientId: adminRole.user_id,
         type: "system",
         title: "Returning patient request",
         body: `${patient.full_name} requested a new treatment program.`,

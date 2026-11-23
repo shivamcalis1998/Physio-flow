@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getPracticeInfo } from "@/lib/queries/practice";
 import { TreatmentSummaryDocument, type ProgressPoint } from "@/lib/pdf/documents";
 import { METRIC_LABEL } from "@/lib/utils";
+import { pdfHeaders } from "@/lib/pdf/response";
 import type {
   Patient,
   TreatmentSession,
@@ -13,7 +14,7 @@ import type {
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: Request, { params }: { params: { id: string } }) {
+export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getSession();
   if (!session || session.role !== "admin") {
     return new NextResponse("Not authorized", { status: 403 });
@@ -96,9 +97,6 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   );
 
   return new NextResponse(buffer as unknown as BodyInit, {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="summary-${p.patient_code ?? "patient"}.pdf"`,
-    },
+    headers: pdfHeaders(req, `summary-${p.patient_code ?? "patient"}.pdf`),
   });
 }

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { MoreHorizontal, Eye, EyeOff, Trash2, FileDown } from "lucide-react";
+import { MoreHorizontal, Eye, EyeOff, Trash2, FileDown, Share2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { toast } from "@/components/ui/sonner";
 import { setPlanPublished, deleteExercisePlan } from "@/lib/actions/exercise-plans";
+import { downloadPdf, sharePdf } from "@/lib/pdf/client";
 
 export function PlanActions({
   planId,
@@ -38,6 +39,26 @@ export function PlanActions({
     } else toast.error(res.error ?? "Failed");
   }
 
+  const pdfUrl = `/admin/plans/${planId}/pdf`;
+  const pdfName = "exercise-prescription.pdf";
+
+  async function onDownload() {
+    try {
+      await downloadPdf(pdfUrl, pdfName);
+    } catch (e) {
+      toast.error((e as Error).message || "Download failed");
+    }
+  }
+
+  async function onSharePdf() {
+    try {
+      const how = await sharePdf(pdfUrl, pdfName, "Exercise prescription");
+      if (how === "downloaded") toast.success("PDF saved — attach it to share.");
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") toast.error((e as Error).message || "Share failed");
+    }
+  }
+
   async function onDelete() {
     setBusy(true);
     const res = await deleteExercisePlan(planId, patientId);
@@ -58,10 +79,11 @@ export function PlanActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem asChild>
-            <a href={`/admin/plans/${planId}/pdf`} target="_blank" rel="noreferrer">
-              <FileDown className="h-4 w-4" /> Download PDF
-            </a>
+          <DropdownMenuItem onSelect={onDownload}>
+            <FileDown className="h-4 w-4" /> Download PDF
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onSharePdf}>
+            <Share2 className="h-4 w-4" /> Share PDF
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={togglePublish}>
             {published ? (

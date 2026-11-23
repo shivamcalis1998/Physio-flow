@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { FileText, Download, ArrowRight, Users } from "lucide-react";
+import { FileText, ArrowRight, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
+import { PdfActions } from "@/components/shared/pdf-actions";
 import { ShareSummaryButton } from "@/components/admin/share-summary-button";
 import { PeriodReportDialog } from "@/components/admin/period-report-dialog";
 import { initials } from "@/lib/utils";
@@ -69,11 +70,12 @@ export default async function ReportsPage() {
                       <p className="truncate text-sm font-medium">{p.full_name}</p>
                       <p className="truncate text-xs text-muted-foreground">{p.patient_code}</p>
                     </div>
-                    <Button asChild variant="outline" size="sm">
-                      <a href={`/admin/patients/${p.id}/summary/pdf`} target="_blank" rel="noreferrer">
-                        <Download className="h-4 w-4" /> Summary
-                      </a>
-                    </Button>
+                    <PdfActions
+                      url={`/admin/patients/${p.id}/summary/pdf`}
+                      filename={`summary-${p.patient_code ?? "patient"}.pdf`}
+                      title={`Treatment summary — ${p.full_name}`}
+                      downloadLabel="Summary"
+                    />
                     <PeriodReportDialog patientId={p.id} defaultRate={p.day_rate} />
                     <ShareSummaryButton patientId={p.id} />
                     <Button asChild variant="ghost" size="sm">

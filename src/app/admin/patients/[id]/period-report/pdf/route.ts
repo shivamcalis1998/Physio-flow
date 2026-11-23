@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { generatePeriodReport } from "@/lib/pdf/generate";
+import { pdfHeaders } from "@/lib/pdf/response";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +21,6 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   if (!pdf) return new NextResponse("Patient not found", { status: 404 });
 
   return new NextResponse(pdf.buffer as unknown as BodyInit, {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="${pdf.filename}"`,
-    },
+    headers: pdfHeaders(req, pdf.filename),
   });
 }

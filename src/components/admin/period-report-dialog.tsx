@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { FileBarChart, Download, Share2, Loader2 } from "lucide-react";
+import { FileBarChart, Share2, Loader2 } from "lucide-react";
+import { PdfActions } from "@/components/shared/pdf-actions";
 import {
   Dialog,
   DialogContent,
@@ -102,16 +103,13 @@ export function PeriodReportDialog({
           </div>
         </div>
 
-        <DialogFooter className="sm:justify-between">
-          <Button asChild variant="outline">
-            <a
-              href={`/admin/patients/${patientId}/period-report/pdf?${query}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <Download className="h-4 w-4" /> Download
-            </a>
-          </Button>
+        <DialogFooter className="gap-2 sm:justify-between">
+          <PdfActions
+            url={`/admin/patients/${patientId}/period-report/pdf?${query}`}
+            filename={`billing-report_${from}_to_${to}.pdf`}
+            title="Treatment & billing report"
+            shareText="Here is your physiotherapy treatment & billing report."
+          />
           <Button onClick={onShare} disabled={sharing}>
             {sharing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
             Share with patient

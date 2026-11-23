@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { assertAdmin } from "@/lib/auth";
 import { generateTreatmentSummary, generatePeriodReport } from "@/lib/pdf/generate";
 import { sendEmail } from "@/lib/email";
+import { notifyUser } from "@/lib/notify";
 import type { ActionResult } from "./patients";
 
 /**
@@ -42,8 +43,8 @@ export async function shareTreatmentSummary(patientId: string): Promise<ActionRe
       .eq("id", patientId)
       .maybeSingle();
     if (patient?.profile_id) {
-      await supabase.from("notifications").insert({
-        recipient_id: patient.profile_id,
+      await notifyUser(supabase, {
+        recipientId: patient.profile_id,
         type: "system",
         title: "A new report was shared with you",
         body: "Khushboo shared a treatment summary. Open My Progress to download it.",
@@ -103,8 +104,8 @@ export async function sharePeriodReport(
       .eq("id", patientId)
       .maybeSingle();
     if (patient?.profile_id) {
-      await supabase.from("notifications").insert({
-        recipient_id: patient.profile_id,
+      await notifyUser(supabase, {
+        recipientId: patient.profile_id,
         type: "system",
         title: "A new report was shared with you",
         body: "Khushboo shared a treatment & billing report. Open My Progress to download it.",

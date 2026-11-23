@@ -361,6 +361,16 @@ export interface PracticeSettings {
   updated_at: string;
 }
 
+export interface PushSubscriptionRow {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent: string | null;
+  created_at: string;
+}
+
 /** Minimal Database shape consumed by the typed Supabase client. */
 type Row<T> = T;
 type Insert<T> = Partial<T>;
@@ -392,6 +402,7 @@ export type Database = {
       program_exercises: ReturnType<typeof table<ProgramExercise>>;
       program_days: ReturnType<typeof table<ProgramDay>>;
       practice_settings: ReturnType<typeof table<PracticeSettings>>;
+      push_subscriptions: ReturnType<typeof table<PushSubscriptionRow>>;
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
