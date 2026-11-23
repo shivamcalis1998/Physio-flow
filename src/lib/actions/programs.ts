@@ -1,0 +1,423 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { assertAdmin, assertPatient } from "@/lib/auth";
+import { sendEmail } from "@/lib/email";
+import type { ActionResult } from "./patients";
+import type { DayStatus } from "@/lib/supabase/database.types";
+
+/* ---------------------------------------------------------------------------
+ * ACCEPT a booking request → create/activate the patient + start a program.
+ * ------------------------------------------------------------------------- */
+export async function acceptRequestAndStartProgram(
+  requestId: string
+): Promise<
+  ActionResult<{
+    patientId: string;
+    programId: string;
+    whatsappPhone: string | null;
+    whatsappMessage: string;
+  }>
+> {
+  try {
+    const session = await assertAdmin();
+    const supabase = createClient();
+    const admin = createAdminClient();
+
+    const { data: req } = await supabase
+      .from("appointment_requests")
+      .select("*")
+      .eq("id", requestId)
+      .maybeSingle();
+    if (!req) return { ok: false, error: "Request not found" };
+
+    // Find an existing patient by email, else create one.
+    let patientId: string | null = null;
+    if (req.email) {
+      const { data: existing } = await supabase
+        .from("patients")
+        .select("id")
+        .eq("email", req.email)
+        .maybeSingle();
+      patientId = existing?.id ?? null;
+    }
+    if (!patientId) {
+      const { data: created, error: cErr } = await supabase
+        .from("patients")
+        .insert({
+          full_name: req.full_name,
+          phone: req.phone,
+          email: req.email,
+          address: req.address,
+          latitude: req.latitude,
+          longitude: req.longitude,
+          main_complaint: req.reason,
+          accepted: true,
+          treatment_status: "active",
+          created_by: session.userId,
+        })
+        .select("id")
+        .single();
+      if (cErr) return { ok: false, error: cErr.message };
+      patientId = created.id;
+    } else {
+      await supabase
+        .from("patients")
+        .update({ accepted: true, treatment_status: "active" })
+        .eq("id", patientId);
+    }
+
+    // Link an existing login (auth user) with the same email, if any.
+    if (req.email) {
+      const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
+      const user = list?.users.find(
+        (u) => (u.email || "").toLowerCase() === req.email!.toLowerCase()
+      );
+      if (user) {
+        await supabase.from("patients").update({ profile_id: user.id }).eq("id", patientId);
+      }
+    }
+
+    if (!patientId) return { ok: false, error: "Could not resolve patient" };
+
+    // Start the program at Day 1.
+    const { data: program, error: pErr } = await supabase
+      .from("treatment_programs")
+      .insert({
+        patient_id: patientId,
+        request_id: requestId,
+        status: "active",
+        current_day: 1,
+        created_by: session.userId,
+      })
+      .select("id")
+      .single();
+    if (pErr) return { ok: false, error: pErr.message };
+
+    await supabase
+      .from("appointment_requests")
+      .update({ status: "scheduled", converted_patient_id: patientId })
+      .eq("id", requestId);
+
+    // Notify the patient (in-app + email).
+    const { data: patient } = await supabase
+      .from("patients")
+      .select("profile_id, email, full_name, phone")
+      .eq("id", patientId)
+      .single();
+    if (patient?.profile_id) {
+      await supabase.from("notifications").insert({
+        recipient_id: patient.profile_id,
+        type: "new_plan",
+        title: "Your treatment program has started",
+        body: "Khushboo has accepted your request. Log in to view your program.",
+        link: "/portal",
+      });
+    }
+    if (patient?.email) {
+      await sendEmail({
+        to: patient.email,
+        subject: "Your physiotherapy program has started",
+        html: `<p>Hi ${patient.full_name},</p><p>Your request has been accepted and your treatment program has started. Log in to your portal to view it.</p>`,
+      });
+    }
+
+    revalidatePath("/admin/requests");
+    revalidatePath(`/admin/patients/${patientId}`);
+    return {
+      ok: true,
+      data: {
+        patientId,
+        programId: program.id,
+        whatsappPhone: patient?.phone ?? null,
+        whatsappMessage: `Hi ${patient?.full_name ?? ""}, great news — your physiotherapy program has started! Log in to your PhysioFlow portal to see your exercises and progress.`,
+      },
+    };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/* Start a program for an already-registered patient (no request). */
+export async function startProgramForPatient(
+  patientId: string
+): Promise<ActionResult<{ programId: string }>> {
+  try {
+    const session = await assertAdmin();
+    const supabase = createClient();
+    await supabase.from("patients").update({ accepted: true }).eq("id", patientId);
+    const { data: program, error } = await supabase
+      .from("treatment_programs")
+      .insert({ patient_id: patientId, status: "active", current_day: 1, created_by: session.userId })
+      .select("id")
+      .single();
+    if (error) return { ok: false, error: error.message };
+    revalidatePath(`/admin/patients/${patientId}`);
+    return { ok: true, data: { programId: program.id } };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/* Replace a program's daily exercise routine. */
+const itemSchema = z.object({
+  exercise_id: z.string().uuid(),
+  sets: z.coerce.number().int().min(0).nullable().optional(),
+  reps: z.coerce.number().int().min(0).nullable().optional(),
+  duration: z.string().trim().nullable().optional(),
+  frequency: z.string().trim().nullable().optional(),
+  instructions: z.string().trim().nullable().optional(),
+});
+
+export async function setProgramExercises(
+  programId: string,
+  patientId: string,
+  items: z.input<typeof itemSchema>[]
+): Promise<ActionResult> {
+  try {
+    await assertAdmin();
+    const parsed = z.array(itemSchema).safeParse(items);
+    if (!parsed.success) return { ok: false, error: "Invalid exercises" };
+    const supabase = createClient();
+    await supabase.from("program_exercises").delete().eq("program_id", programId);
+    if (parsed.data.length) {
+      const rows = parsed.data.map((it, i) => ({
+        program_id: programId,
+        exercise_id: it.exercise_id,
+        sets: it.sets ?? null,
+        reps: it.reps ?? null,
+        duration: it.duration || null,
+        frequency: it.frequency || null,
+        instructions: it.instructions || null,
+        sort_order: i,
+      }));
+      const { error } = await supabase.from("program_exercises").insert(rows);
+      if (error) return { ok: false, error: error.message };
+    }
+    revalidatePath(`/admin/patients/${patientId}`);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/* Mark the current day Completed or Skipped, then advance to the next day. */
+export async function markProgramDay(
+  programId: string,
+  patientId: string,
+  status: DayStatus,
+  notes?: string
+): Promise<ActionResult> {
+  try {
+    const session = await assertAdmin();
+    const supabase = createClient();
+    const { data: program } = await supabase
+      .from("treatment_programs")
+      .select("current_day, status")
+      .eq("id", programId)
+      .maybeSingle();
+    if (!program) return { ok: false, error: "Program not found" };
+    if (program.status !== "active") return { ok: false, error: "Program is not active" };
+
+    const { error } = await supabase.from("program_days").insert({
+      program_id: programId,
+      day_number: program.current_day,
+      status,
+      notes: notes || null,
+      marked_by: session.userId,
+    });
+    if (error) return { ok: false, error: error.message };
+
+    // Advance the day and clear any pending skip request.
+    await supabase
+      .from("treatment_programs")
+      .update({
+        current_day: program.current_day + 1,
+        skip_requested_day: null,
+        skip_request_note: null,
+        skip_requested_at: null,
+      })
+      .eq("id", programId);
+
+    revalidatePath(`/admin/patients/${patientId}`);
+    revalidatePath("/portal");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/* PATIENT: request to skip the current day (admin must confirm). */
+export async function requestSkipDay(
+  programId: string,
+  note?: string
+): Promise<ActionResult> {
+  try {
+    await assertPatient();
+    const supabase = createClient();
+    const { error } = await supabase.rpc("request_skip_day", {
+      p_program_id: programId,
+      p_note: note ?? null,
+    });
+    if (error) return { ok: false, error: error.message };
+    revalidatePath("/portal");
+    revalidatePath("/portal/exercises");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/* ADMIN: dismiss a pending skip request without logging the day. */
+export async function dismissSkipRequest(
+  programId: string,
+  patientId: string
+): Promise<ActionResult> {
+  try {
+    await assertAdmin();
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("treatment_programs")
+      .update({ skip_requested_day: null, skip_request_note: null, skip_requested_at: null })
+      .eq("id", programId);
+    if (error) return { ok: false, error: error.message };
+    revalidatePath(`/admin/patients/${patientId}`);
+    revalidatePath("/portal");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/* Undo the most recent logged day. */
+export async function undoLastDay(
+  programId: string,
+  patientId: string
+): Promise<ActionResult> {
+  try {
+    await assertAdmin();
+    const supabase = createClient();
+    const { data: last } = await supabase
+      .from("program_days")
+      .select("id, day_number")
+      .eq("program_id", programId)
+      .order("day_number", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!last) return { ok: false, error: "No day to undo" };
+    await supabase.from("program_days").delete().eq("id", last.id);
+    await supabase
+      .from("treatment_programs")
+      .update({ current_day: last.day_number })
+      .eq("id", programId);
+    revalidatePath(`/admin/patients/${patientId}`);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+export async function completeProgram(
+  programId: string,
+  patientId: string
+): Promise<ActionResult> {
+  try {
+    await assertAdmin();
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("treatment_programs")
+      .update({ status: "completed", completed_on: new Date().toISOString().slice(0, 10) })
+      .eq("id", programId);
+    if (error) return { ok: false, error: error.message };
+
+    const { data: patient } = await supabase
+      .from("patients")
+      .select("profile_id, email, full_name, phone")
+      .eq("id", patientId)
+      .maybeSingle();
+    if (patient?.profile_id) {
+      await supabase.from("notifications").insert({
+        recipient_id: patient.profile_id,
+        type: "system",
+        title: "Program completed 🎉",
+        body: "Your treatment program is complete. You can request a new program anytime.",
+        link: "/portal",
+      });
+    }
+    if (patient?.email) {
+      await sendEmail({
+        to: patient.email,
+        subject: "Your physiotherapy program is complete 🎉",
+        html: `<p>Hi ${patient.full_name},</p><p>Congratulations — you've completed your treatment program! You can request a new program from your portal whenever you'd like to continue.</p>`,
+      });
+    }
+    revalidatePath(`/admin/patients/${patientId}`);
+    revalidatePath("/portal");
+    return {
+      ok: true,
+      data: {
+        whatsappPhone: patient?.phone ?? null,
+        whatsappMessage: `Hi ${patient?.full_name ?? ""}, congratulations on completing your physiotherapy program! 🎉 You can request a new program anytime from your portal.`,
+      },
+    };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/* PATIENT: request a new program (only when none is active). */
+export async function requestNewProgram(): Promise<ActionResult> {
+  try {
+    const { patient } = await assertPatient();
+    const supabase = createClient();
+
+    const { count: active } = await supabase
+      .from("treatment_programs")
+      .select("id", { count: "exact", head: true })
+      .eq("patient_id", patient.id)
+      .eq("status", "active");
+    if ((active ?? 0) > 0) {
+      return { ok: false, error: "You already have an active program." };
+    }
+
+    const admin = createAdminClient();
+    await admin.from("appointment_requests").insert({
+      full_name: patient.full_name,
+      phone: patient.phone,
+      email: patient.email,
+      reason: "Returning patient — requesting a new treatment program.",
+      source: "portal",
+    });
+
+    const { data: adminRole } = await admin
+      .from("user_roles")
+      .select("user_id")
+      .eq("role", "admin")
+      .maybeSingle();
+    if (adminRole?.user_id) {
+      await admin.from("notifications").insert({
+        recipient_id: adminRole.user_id,
+        type: "system",
+        title: "Returning patient request",
+        body: `${patient.full_name} requested a new treatment program.`,
+        link: "/admin/requests",
+      });
+    }
+    const adminEmail = process.env.ADMIN_EMAIL;
+    if (adminEmail) {
+      await sendEmail({
+        to: adminEmail,
+        subject: `New program request — ${patient.full_name}`,
+        html: `<p>${patient.full_name} (returning patient) requested a new treatment program.</p>`,
+      });
+    }
+
+    revalidatePath("/portal");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}

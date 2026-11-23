@@ -1,0 +1,177 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { Bell, CheckCheck } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { toast } from "@/components/ui/sonner";
+import {
+  markNotificationRead,
+  markAllNotificationsRead,
+} from "@/lib/actions/notifications";
+import { formatDateTime, cn } from "@/lib/utils";
+import type { NotificationRow } from "@/lib/supabase/database.types";
+
+export function NotificationsBell({
+  basePath,
+  initialUnread,
+  recipientId,
+}: {
+  basePath: string;
+  initialUnread: number;
+  recipientId: string;
+}) {
+  const router = useRouter();
+  const [unread, setUnread] = React.useState(initialUnread);
+  const [open, setOpen] = React.useState(false);
+  const [items, setItems] = React.useState<NotificationRow[]>([]);
+  const [loading, setLoading] = React.useState(false);
+
+  const supabaseRef = React.useRef(createClient());
+
+  const refreshUnread = React.useCallback(async () => {
+    const { count } = await supabaseRef.current
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .is("read_at", null)
+      .eq("recipient_id", recipientId);
+    setUnread(count ?? 0);
+  }, [recipientId]);
+
+  const loadRecent = React.useCallback(async () => {
+    setLoading(true);
+    const { data } = await supabaseRef.current
+      .from("notifications")
+      .select("*")
+      .eq("recipient_id", recipientId)
+      .order("created_at", { ascending: false })
+      .limit(8);
+    setItems((data as NotificationRow[]) ?? []);
+    setLoading(false);
+  }, [recipientId]);
+
+  // Live unread count (and refresh the list if the dropdown is open).
+  React.useEffect(() => {
+    const supabase = supabaseRef.current;
+    const channel = supabase
+      .channel("notifications-bell")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `recipient_id=eq.${recipientId}`,
+        },
+        () => {
+          refreshUnread();
+          if (open) loadRecent();
+        }
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [recipientId, open, refreshUnread, loadRecent]);
+
+  function onOpenChange(next: boolean) {
+    setOpen(next);
+    if (next) loadRecent();
+  }
+
+  async function openItem(n: NotificationRow) {
+    if (!n.read_at) {
+      await markNotificationRead(n.id);
+      refreshUnread();
+    }
+    setOpen(false);
+    if (n.link) router.push(n.link);
+  }
+
+  async function readAll() {
+    await markAllNotificationsRead();
+    await Promise.all([refreshUnread(), loadRecent()]);
+    toast.success("All marked as read");
+  }
+
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="icon" className="relative" aria-label="Notifications">
+          <Bell className="h-5 w-5" />
+          {unread > 0 ? (
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
+              {unread > 9 ? "9+" : unread}
+            </span>
+          ) : null}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 p-0">
+        <div className="flex items-center justify-between border-b px-3 py-2.5">
+          <p className="text-sm font-semibold">Notifications</p>
+          {unread > 0 ? (
+            <button
+              onClick={readAll}
+              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
+            >
+              <CheckCheck className="h-3.5 w-3.5" /> Mark all read
+            </button>
+          ) : null}
+        </div>
+
+        <div className="max-h-80 overflow-y-auto">
+          {loading ? (
+            <p className="px-3 py-6 text-center text-sm text-muted-foreground">Loading…</p>
+          ) : items.length === 0 ? (
+            <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+              You&apos;re all caught up.
+            </p>
+          ) : (
+            items.map((n) => (
+              <button
+                key={n.id}
+                onClick={() => openItem(n)}
+                className={cn(
+                  "flex w-full gap-2.5 border-b px-3 py-2.5 text-left last:border-0 hover:bg-secondary",
+                  !n.read_at && "bg-primary/5"
+                )}
+              >
+                <span
+                  className={cn(
+                    "mt-1.5 h-2 w-2 shrink-0 rounded-full",
+                    n.read_at ? "bg-transparent" : "bg-primary"
+                  )}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">{n.title}</span>
+                  {n.body ? (
+                    <span className="block truncate text-xs text-muted-foreground">{n.body}</span>
+                  ) : null}
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                    {formatDateTime(n.created_at)}
+                  </span>
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+
+        <div className="border-t p-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full"
+            onClick={() => {
+              setOpen(false);
+              router.push(basePath);
+            }}
+          >
+            View all
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
