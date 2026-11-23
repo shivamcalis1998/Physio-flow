@@ -50,7 +50,10 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
         try {
           await webpush.sendNotification(
             { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-            body
+            body,
+            // High urgency + TTL so FCM delivers promptly instead of batching
+            // the message under the phone's battery-saving (Doze) window.
+            { urgency: "high", TTL: 86400 }
           );
         } catch (err) {
           const code = (err as { statusCode?: number }).statusCode;
