@@ -5,7 +5,20 @@ import {
   Text,
   View,
   StyleSheet,
+  Font,
 } from "@react-pdf/renderer";
+import { rupeeFontRegular, rupeeFontBold } from "./fonts";
+import { formatClockRange } from "@/lib/utils";
+
+// Embedded subset of DejaVu Sans that includes the ₹ (Rupee) glyph, which the
+// built-in Helvetica lacks. Used for currency amounts so bills render ₹ cleanly.
+Font.register({
+  family: "Rupee",
+  fonts: [
+    { src: rupeeFontRegular, fontWeight: "normal" },
+    { src: rupeeFontBold, fontWeight: "bold" },
+  ],
+});
 
 /* PhysioFlow PDF design — warm, clean, printable. Uses built-in Helvetica. */
 const sage = "#6c7a5e";
@@ -271,11 +284,15 @@ export interface PeriodDay {
   day_number: number;
   performed_on: string;
   status: string;
+  started_at?: string | null;
+  ended_at?: string | null;
 }
 
 function money(n: number) {
-  return "Rs. " + n.toLocaleString("en-IN");
+  return "₹" + n.toLocaleString("en-IN");
 }
+// Apply the Rupee-capable font to any Text that renders a money() value.
+const moneyFont = { fontFamily: "Rupee" } as const;
 
 export function PeriodReportDocument({
   practice,
@@ -352,18 +369,20 @@ export function PeriodReportDocument({
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Day-by-day</Text>
           <View style={styles.tableRow}>
-            <Text style={[styles.th, { width: "20%" }]}>Day</Text>
-            <Text style={[styles.th, { width: "50%" }]}>Date</Text>
-            <Text style={[styles.th, { width: "30%" }]}>Status</Text>
+            <Text style={[styles.th, { width: "16%" }]}>Day</Text>
+            <Text style={[styles.th, { width: "30%" }]}>Date</Text>
+            <Text style={[styles.th, { width: "32%" }]}>Visit time</Text>
+            <Text style={[styles.th, { width: "22%" }]}>Status</Text>
           </View>
           {days.length === 0 ? (
             <Text style={styles.small}>No days logged in this period.</Text>
           ) : (
             days.map((d, i) => (
               <View key={i} style={styles.tableRow}>
-                <Text style={{ width: "20%" }}>Day {d.day_number}</Text>
-                <Text style={{ width: "50%" }}>{fmt(d.performed_on)}</Text>
-                <Text style={{ width: "30%" }}>{d.status}</Text>
+                <Text style={{ width: "16%" }}>Day {d.day_number}</Text>
+                <Text style={{ width: "30%" }}>{fmt(d.performed_on)}</Text>
+                <Text style={{ width: "32%" }}>{formatClockRange(d.started_at, d.ended_at) || "—"}</Text>
+                <Text style={{ width: "22%" }}>{d.status}</Text>
               </View>
             ))
           )}
@@ -374,7 +393,7 @@ export function PeriodReportDocument({
           <Text style={styles.sectionTitle}>Payment</Text>
           <View style={styles.tableRow}>
             <Text style={{ width: "70%" }}>Charge per day</Text>
-            <Text style={{ width: "30%", textAlign: "right" }}>{money(summary.rate)}</Text>
+            <Text style={[{ width: "30%", textAlign: "right" }, moneyFont]}>{money(summary.rate)}</Text>
           </View>
           <View style={styles.tableRow}>
             <Text style={{ width: "70%" }}>Billable days (completed)</Text>
@@ -386,7 +405,8 @@ export function PeriodReportDocument({
               style={{
                 width: "30%",
                 textAlign: "right",
-                fontFamily: "Helvetica-Bold",
+                fontFamily: "Rupee",
+                fontWeight: "bold",
                 color: sage,
               }}
             >

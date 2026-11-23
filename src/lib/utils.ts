@@ -50,6 +50,29 @@ export function formatDateTime(value: string | Date | null | undefined): string 
   return `${formatDate(value)} · ${formatTime(value)}`;
 }
 
+/** Format a bare clock time string ("17:13" or "17:13:00") as "5:13 pm". */
+export function formatClock(value: string | null | undefined): string {
+  if (!value) return "";
+  const m = /^(\d{1,2}):(\d{2})/.exec(value.trim());
+  if (!m) return "";
+  let h = Number(m[1]);
+  const min = m[2];
+  const ampm = h >= 12 ? "pm" : "am";
+  h = h % 12 || 12;
+  return `${h}:${min} ${ampm}`;
+}
+
+/** Format a visit window as "5:13–6:11 pm" (empty string if neither is set). */
+export function formatClockRange(
+  start: string | null | undefined,
+  end: string | null | undefined
+): string {
+  const s = formatClock(start);
+  const e = formatClock(end);
+  if (s && e) return `${s} – ${e}`;
+  return s || e || "";
+}
+
 /** Minutes between two ISO timestamps. */
 export function durationMinutes(start: string, end: string): number {
   return Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000);

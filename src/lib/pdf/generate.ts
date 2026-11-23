@@ -131,7 +131,7 @@ export async function generatePeriodReport(
     const [{ data: dayRows }, { data: exRows }] = await Promise.all([
       supabase
         .from("program_days")
-        .select("day_number, performed_on, status")
+        .select("day_number, performed_on, status, started_at, ended_at")
         .in("program_id", programIds)
         .gte("performed_on", from)
         .lte("performed_on", to)
@@ -145,6 +145,8 @@ export async function generatePeriodReport(
       day_number: d.day_number,
       performed_on: d.performed_on,
       status: d.status,
+      started_at: d.started_at ?? null,
+      ended_at: d.ended_at ?? null,
     }));
     exerciseNames = Array.from(
       new Set(

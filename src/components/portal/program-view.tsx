@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { RequestNewProgramButton } from "./request-new-program-button";
 import { RequestSkipButton } from "./request-skip-button";
-import { formatDate, cn } from "@/lib/utils";
+import { formatDate, formatClockRange, cn } from "@/lib/utils";
 import type { PatientProgram } from "@/lib/queries/patient-program";
 
 export function ProgramView({
@@ -117,6 +117,11 @@ export function ProgramView({
                   )}
                   <span className="font-medium">Day {d.day_number}</span>
                   <span className="text-muted-foreground">· {d.status}</span>
+                  {formatClockRange(d.started_at, d.ended_at) ? (
+                    <span className="text-xs text-muted-foreground">
+                      · {formatClockRange(d.started_at, d.ended_at)}
+                    </span>
+                  ) : null}
                   <span className="ml-auto text-xs text-muted-foreground">
                     {formatDate(d.performed_on)}
                   </span>

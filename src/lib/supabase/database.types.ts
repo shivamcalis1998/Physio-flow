@@ -339,6 +339,8 @@ export interface ProgramDay {
   day_number: number;
   status: DayStatus;
   performed_on: string;
+  started_at: string | null;
+  ended_at: string | null;
   notes: string | null;
   marked_by: string | null;
   created_at: string;

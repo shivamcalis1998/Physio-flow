@@ -204,12 +204,23 @@ export async function setProgramExercises(
   }
 }
 
-/* Mark the current day Completed or Skipped, then advance to the next day. */
+/** Normalise an HTML time input ("17:13" / "17:13:00") to "HH:MM"; else null. */
+function cleanTime(v?: string | null): string | null {
+  if (!v) return null;
+  const m = /^(\d{1,2}):(\d{2})/.exec(v.trim());
+  if (!m) return null;
+  const h = Math.min(23, Math.max(0, Number(m[1])));
+  return `${String(h).padStart(2, "0")}:${m[2]}`;
+}
+
+/* Mark the current day Completed or Skipped, then advance to the next day.
+ * Optional visit times (start/end clock time) are recorded on completed days. */
 export async function markProgramDay(
   programId: string,
   patientId: string,
   status: DayStatus,
-  notes?: string
+  notes?: string,
+  times?: { startedAt?: string | null; endedAt?: string | null }
 ): Promise<ActionResult> {
   try {
     const session = await assertAdmin();
@@ -222,10 +233,19 @@ export async function markProgramDay(
     if (!program) return { ok: false, error: "Program not found" };
     if (program.status !== "active") return { ok: false, error: "Program is not active" };
 
+    // Times only make sense for a day that was actually attended.
+    const startedAt = status === "completed" ? cleanTime(times?.startedAt) : null;
+    const endedAt = status === "completed" ? cleanTime(times?.endedAt) : null;
+    if (startedAt && endedAt && endedAt < startedAt) {
+      return { ok: false, error: "End time must be after the start time." };
+    }
+
     const { error } = await supabase.from("program_days").insert({
       program_id: programId,
       day_number: program.current_day,
       status,
+      started_at: startedAt,
+      ended_at: endedAt,
       notes: notes || null,
       marked_by: session.userId,
     });

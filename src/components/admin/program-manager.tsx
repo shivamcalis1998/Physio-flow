@@ -40,7 +40,7 @@ import {
   dismissSkipRequest,
 } from "@/lib/actions/programs";
 import { offerWhatsApp } from "@/lib/whatsapp-toast";
-import { formatDate, cn } from "@/lib/utils";
+import { formatDate, formatClockRange, cn } from "@/lib/utils";
 import type {
   TreatmentProgram,
   ProgramDay,
@@ -233,6 +233,8 @@ export function ProgramManager({
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState("");
+  const [startTime, setStartTime] = React.useState("");
+  const [endTime, setEndTime] = React.useState("");
   const [completeOpen, setCompleteOpen] = React.useState(false);
 
   async function run(
@@ -252,6 +254,8 @@ export function ProgramManager({
         toast.success(msg);
       }
       setNote("");
+      setStartTime("");
+      setEndTime("");
       router.refresh();
     } else toast.error(res.error ?? "Failed");
   }
@@ -366,10 +370,48 @@ export function ProgramManager({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
+              <div className="mt-2 flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="visit-start" className="text-xs text-muted-foreground">
+                    Visit start
+                  </Label>
+                  <Input
+                    id="visit-start"
+                    type="time"
+                    className="w-[8.5rem]"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="visit-end" className="text-xs text-muted-foreground">
+                    Visit end
+                  </Label>
+                  <Input
+                    id="visit-end"
+                    type="time"
+                    className="w-[8.5rem]"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                  />
+                </div>
+                <p className="pb-2 text-xs text-muted-foreground">
+                  Optional — recorded on the completed day, shown to the patient and on the bill.
+                </p>
+              </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button
                   disabled={busy}
-                  onClick={() => run(() => markProgramDay(program.id, patientId, "completed", note), `Day ${program.current_day} completed`)}
+                  onClick={() =>
+                    run(
+                      () =>
+                        markProgramDay(program.id, patientId, "completed", note, {
+                          startedAt: startTime,
+                          endedAt: endTime,
+                        }),
+                      `Day ${program.current_day} completed`
+                    )
+                  }
                 >
                   <CheckCircle2 className="h-4 w-4" /> Mark Day {program.current_day} completed
                 </Button>
@@ -419,6 +461,11 @@ export function ProgramManager({
                       )}
                       <span className="font-medium">Day {d.day_number}</span>
                       <span className="text-muted-foreground">· {d.status}</span>
+                      {formatClockRange(d.started_at, d.ended_at) ? (
+                        <span className="text-xs text-muted-foreground">
+                          · {formatClockRange(d.started_at, d.ended_at)}
+                        </span>
+                      ) : null}
                       <span className="ml-auto text-xs text-muted-foreground">{formatDate(d.performed_on)}</span>
                     </div>
                   ))}
