@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getSession } from "@/lib/auth";
 import type { ActionResult } from "./patients";
 
@@ -20,8 +21,12 @@ export async function savePushSubscription(
     if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) {
       return { ok: false, error: "Invalid subscription" };
     }
-    const supabase = createClient();
-    const { error } = await supabase.from("push_subscriptions").upsert(
+    // Service-role upsert: the session is already verified above, and we set
+    // user_id ourselves. This lets a shared device's subscription be reassigned
+    // to the current user (RLS would otherwise block taking over another
+    // user's row by endpoint).
+    const admin = createAdminClient();
+    const { error } = await admin.from("push_subscriptions").upsert(
       {
         user_id: session.userId,
         endpoint: sub.endpoint,
