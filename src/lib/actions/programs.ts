@@ -9,7 +9,23 @@ import { sendEmail } from "@/lib/email";
 import { notifyUser } from "@/lib/notify";
 import { sendPushToUser } from "@/lib/push";
 import type { ActionResult } from "./patients";
-import type { DayStatus } from "@/lib/supabase/database.types";
+import type { DayStatus, NotificationType } from "@/lib/supabase/database.types";
+
+/** Notify a patient by their patient-record id (in-app bell + web push). */
+async function notifyPatientById(
+  supabase: ReturnType<typeof createClient>,
+  patientId: string,
+  n: { type: NotificationType; title: string; body?: string; link?: string }
+): Promise<void> {
+  const { data } = await supabase
+    .from("patients")
+    .select("profile_id")
+    .eq("id", patientId)
+    .maybeSingle();
+  if (data?.profile_id) {
+    await notifyUser(supabase, { recipientId: data.profile_id, ...n });
+  }
+}
 
 /* ---------------------------------------------------------------------------
  * ACCEPT a booking request → create/activate the patient + start a program.
@@ -157,6 +173,12 @@ export async function startProgramForPatient(
       .select("id")
       .single();
     if (error) return { ok: false, error: error.message };
+    await notifyPatientById(supabase, patientId, {
+      type: "new_plan",
+      title: "Your treatment program has started",
+      body: "Your physiotherapy program is now active. Open the app to see your exercises.",
+      link: "/portal",
+    });
     revalidatePath(`/admin/patients/${patientId}`);
     return { ok: true, data: { programId: program.id } };
   } catch (e) {
@@ -199,6 +221,12 @@ export async function setProgramExercises(
       const { error } = await supabase.from("program_exercises").insert(rows);
       if (error) return { ok: false, error: error.message };
     }
+    await notifyPatientById(supabase, patientId, {
+      type: "new_plan",
+      title: "Your exercises were updated",
+      body: "Khushboo updated your daily exercise routine. Open the app to view it.",
+      link: "/portal/exercises",
+    });
     revalidatePath(`/admin/patients/${patientId}`);
     return { ok: true };
   } catch (e) {
@@ -328,9 +356,12 @@ export async function requestSkipDay(
           .eq("id", prog.patient_id)
           .maybeSingle();
         const who = pat?.full_name ?? "A patient";
+        const reason = (note ?? "").trim();
         await sendPushToUser(adminRole.user_id, {
           title: "Skip requested",
-          body: `${who} requested to skip Day ${prog.current_day}.`,
+          body:
+            `${who} requested to skip Day ${prog.current_day}.` +
+            (reason ? ` Reason: ${reason}` : ""),
           url: `/admin/patients/${prog.patient_id}`,
         });
         // Email the admin too (reliable channel; mirrors new-appointment).
@@ -339,7 +370,10 @@ export async function requestSkipDay(
           await sendEmail({
             to: adminEmail,
             subject: `Skip requested — ${who}`,
-            html: `<p>${who} requested to skip <strong>Day ${prog.current_day}</strong>.</p><p>Open their profile in the admin app to confirm or override.</p>`,
+            html:
+              `<p>${who} requested to skip <strong>Day ${prog.current_day}</strong>.</p>` +
+              (reason ? `<p><strong>Reason:</strong> ${reason}</p>` : "") +
+              `<p>Open their profile in the admin app to confirm or override.</p>`,
           });
         }
       }
@@ -368,6 +402,12 @@ export async function dismissSkipRequest(
       .update({ skip_requested_day: null, skip_request_note: null, skip_requested_at: null })
       .eq("id", programId);
     if (error) return { ok: false, error: error.message };
+    await notifyPatientById(supabase, patientId, {
+      type: "system",
+      title: "Skip request declined",
+      body: "Your request to skip a day wasn't approved. Please continue your program as planned.",
+      link: "/portal/plan",
+    });
     revalidatePath(`/admin/patients/${patientId}`);
     revalidatePath("/portal");
     return { ok: true };

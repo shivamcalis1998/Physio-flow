@@ -141,7 +141,7 @@ export default async function PatientProfilePage({ params }: { params: { id: str
         title={p.full_name}
         description={`${p.patient_code}${p.diagnosis ? ` · ${p.diagnosis}` : ""}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {whatsappLink(p.phone, `Hi ${p.full_name.split(" ")[0]}, this is from the physiotherapy clinic.`) ? (
               <Button asChild variant="outline">
                 <a
@@ -209,7 +209,7 @@ export default async function PatientProfilePage({ params }: { params: { id: str
       </div>
 
       <Tabs defaultValue="overview">
-        <TabsList className="flex w-full max-w-full flex-nowrap justify-start gap-1 overflow-x-auto [&>button]:shrink-0">
+        <TabsList className="!grid w-full grid-cols-2 gap-1 !h-auto sm:!flex sm:!h-10 sm:flex-nowrap sm:overflow-x-auto [&>button]:w-full [&>button]:shrink-0 sm:[&>button]:w-auto [&>button:last-child]:col-span-2 sm:[&>button:last-child]:col-span-1">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="sessions">Sessions ({sessionList.length})</TabsTrigger>
           <TabsTrigger value="appointments">Appointments ({apptList.length})</TabsTrigger>
