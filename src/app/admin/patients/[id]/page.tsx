@@ -209,7 +209,7 @@ export default async function PatientProfilePage({ params }: { params: { id: str
       </div>
 
       <Tabs defaultValue="overview">
-        <TabsList className="flex w-full flex-wrap justify-start gap-1 overflow-x-auto">
+        <TabsList className="flex w-full max-w-full flex-nowrap justify-start gap-1 overflow-x-auto [&>button]:shrink-0">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="sessions">Sessions ({sessionList.length})</TabsTrigger>
           <TabsTrigger value="appointments">Appointments ({apptList.length})</TabsTrigger>

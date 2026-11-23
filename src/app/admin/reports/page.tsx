@@ -62,27 +62,34 @@ export default async function ReportsPage() {
             ) : (
               <div className="divide-y">
                 {list.map((p) => (
-                  <div key={p.id} className="flex items-center gap-3 py-3">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/12 text-xs font-semibold text-primary">
-                      {initials(p.full_name)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{p.full_name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{p.patient_code}</p>
+                  <div
+                    key={p.id}
+                    className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center"
+                  >
+                    <div className="flex min-w-0 items-center gap-3 sm:flex-1">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/12 text-xs font-semibold text-primary">
+                        {initials(p.full_name)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{p.full_name}</p>
+                        <p className="truncate text-xs text-muted-foreground">{p.patient_code}</p>
+                      </div>
                     </div>
-                    <PdfActions
-                      url={`/admin/patients/${p.id}/summary/pdf`}
-                      filename={`summary-${p.patient_code ?? "patient"}.pdf`}
-                      title={`Treatment summary — ${p.full_name}`}
-                      downloadLabel="Summary"
-                    />
-                    <PeriodReportDialog patientId={p.id} defaultRate={p.day_rate} />
-                    <ShareSummaryButton patientId={p.id} />
-                    <Button asChild variant="ghost" size="sm">
-                      <Link href={`/admin/patients/${p.id}`}>
-                        Profile <ArrowRight className="h-4 w-4" />
-                      </Link>
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2 pl-12 sm:pl-0">
+                      <PdfActions
+                        url={`/admin/patients/${p.id}/summary/pdf`}
+                        filename={`summary-${p.patient_code ?? "patient"}.pdf`}
+                        title={`Treatment summary — ${p.full_name}`}
+                        downloadLabel="Summary"
+                      />
+                      <PeriodReportDialog patientId={p.id} defaultRate={p.day_rate} />
+                      <ShareSummaryButton patientId={p.id} />
+                      <Button asChild variant="ghost" size="sm">
+                        <Link href={`/admin/patients/${p.id}`}>
+                          Profile <ArrowRight className="h-4 w-4" />
+                        </Link>
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>
