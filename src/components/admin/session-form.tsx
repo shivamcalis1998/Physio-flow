@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -28,7 +29,7 @@ import { toast } from "@/components/ui/sonner";
 import { addTreatmentSession } from "@/lib/actions/sessions";
 import { guessCategoryFromDiagnosis, COMMON_MODALITIES } from "@/lib/utils";
 import type { SessionInput } from "@/lib/validation/session";
-import type { Exercise } from "@/lib/supabase/database.types";
+import type { Exercise, TreatmentSession } from "@/lib/supabase/database.types";
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -38,19 +39,75 @@ function catLabel(id: string) {
   return id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+/** The fields carried forward from the previous session ("same as last day"). */
+export type CarrySession = Pick<
+  TreatmentSession,
+  | "pain_score"
+  | "rom"
+  | "muscle_strength"
+  | "exercises_performed"
+  | "sets_reps"
+  | "modalities"
+  | "patient_response"
+  | "observations"
+  | "next_plan"
+>;
+
+/** Dose line for the "Sets & reps" box, e.g. "Quad Sets: 3×10" (or null). */
+function doseLine(ex: Exercise): string | null {
+  if (ex.default_sets == null && ex.default_reps == null) return null;
+  return `${ex.name}: ${ex.default_sets ?? "-"}×${ex.default_reps ?? "-"}`;
+}
+
 export function AddSessionDialog({
   patientId,
   library = [],
   diagnosis = null,
+  lastSession = null,
 }: {
   patientId: string;
   library?: Exercise[];
   diagnosis?: string | null;
+  /** Most recent session — new sessions start as a copy of it (editable). */
+  lastSession?: CarrySession | null;
 }) {
   const router = useRouter();
-  const [open, setOpen] = React.useState(false);
   const { register, handleSubmit, reset, getValues, setValue, formState: { isSubmitting } } =
     useForm<SessionInput>({ defaultValues: { patient_id: patientId, session_date: todayIso() } });
+
+  const [open, setOpen] = React.useState(false);
+  const [checked, setChecked] = React.useState<Set<string>>(new Set());
+  const [sameAsLast, setSameAsLast] = React.useState(false);
+
+  const carryFields: (keyof SessionInput)[] = [
+    "rom",
+    "muscle_strength",
+    "exercises_performed",
+    "sets_reps",
+    "modalities",
+    "patient_response",
+    "observations",
+    "next_plan",
+  ];
+
+  function toggleSameAsLast(on: boolean) {
+    setSameAsLast(on);
+    if (on && lastSession) {
+      setValue("pain_score", (lastSession.pain_score ?? undefined) as never, { shouldDirty: true });
+      setValue("rom", (lastSession.rom ?? "") as never, { shouldDirty: true });
+      setValue("muscle_strength", (lastSession.muscle_strength ?? "") as never, { shouldDirty: true });
+      setValue("exercises_performed", (lastSession.exercises_performed ?? "") as never, { shouldDirty: true });
+      setValue("sets_reps", (lastSession.sets_reps ?? "") as never, { shouldDirty: true });
+      setValue("modalities", (lastSession.modalities ?? "") as never, { shouldDirty: true });
+      setValue("patient_response", (lastSession.patient_response ?? "") as never, { shouldDirty: true });
+      setValue("observations", (lastSession.observations ?? "") as never, { shouldDirty: true });
+      setValue("next_plan", (lastSession.next_plan ?? "") as never, { shouldDirty: true });
+    } else {
+      for (const f of carryFields) setValue(f, "" as never, { shouldDirty: true });
+      setValue("pain_score", undefined as never, { shouldDirty: true });
+      setChecked(new Set());
+    }
+  }
 
   const guessed = React.useMemo(() => guessCategoryFromDiagnosis(diagnosis), [diagnosis]);
   const categories = React.useMemo(
@@ -62,7 +119,10 @@ export function AddSessionDialog({
 
   React.useEffect(() => {
     if (open) {
+      // Start empty; "Same as last session" fills it on demand.
       reset({ patient_id: patientId, session_date: todayIso() });
+      setChecked(new Set());
+      setSameAsLast(false);
       setCat(guessed && categories.includes(guessed) ? guessed : "all");
       setQ("");
     }
@@ -73,7 +133,7 @@ export function AddSessionDialog({
     return library
       .filter((e) => (cat === "all" ? true : e.category === cat))
       .filter((e) => (term ? e.name.toLowerCase().includes(term) : true))
-      .slice(0, 12);
+      .slice(0, 24);
   }, [library, cat, q]);
 
   function append(field: keyof SessionInput, value: string) {
@@ -81,12 +141,30 @@ export function AddSessionDialog({
     setValue(field, (cur ? `${cur}, ${value}` : value) as never, { shouldDirty: true });
   }
 
-  function addExercise(ex: Exercise) {
-    append("exercises_performed", ex.name);
-    const dose = [ex.default_sets, ex.default_reps].every((v) => v == null)
-      ? null
-      : `${ex.name}: ${ex.default_sets ?? "-"}x${ex.default_reps ?? "-"}`;
-    if (dose) append("sets_reps", dose);
+  function toggleExercise(ex: Exercise) {
+    const dose = doseLine(ex);
+    const exLines = ((getValues("exercises_performed") as string) || "").split("\n").map((l) => l.trim());
+    const srLines = ((getValues("sets_reps") as string) || "").split("\n").map((l) => l.trim());
+    const isChecked = checked.has(ex.id);
+
+    let nextEx: string[];
+    let nextSr: string[];
+    if (isChecked) {
+      // Remove the exercise name and its dose line.
+      nextEx = exLines.filter((l) => l && l !== ex.name);
+      nextSr = srLines.filter((l) => l && !l.startsWith(`${ex.name}:`));
+      setChecked((prev) => {
+        const n = new Set(prev);
+        n.delete(ex.id);
+        return n;
+      });
+    } else {
+      nextEx = [...exLines.filter(Boolean), ex.name];
+      nextSr = dose ? [...srLines.filter(Boolean), dose] : srLines.filter(Boolean);
+      setChecked((prev) => new Set(prev).add(ex.id));
+    }
+    setValue("exercises_performed", nextEx.join("\n") as never, { shouldDirty: true });
+    setValue("sets_reps", nextSr.join("\n") as never, { shouldDirty: true });
   }
 
   async function onSubmit(values: SessionInput) {
@@ -114,12 +192,12 @@ export function AddSessionDialog({
           <Plus className="h-4 w-4" /> Add session
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Record treatment session</DialogTitle>
           <DialogDescription>
-            A new session is appended to this patient&apos;s history. Previous records are
-            never changed.
+            A new session is appended to this patient&apos;s history. Previous records are never
+            changed.
           </DialogDescription>
         </DialogHeader>
 
@@ -136,11 +214,22 @@ export function AddSessionDialog({
             </div>
           </div>
 
-          {/* Smart quick-add exercises */}
+          {/* Copy the previous session on demand */}
+          {lastSession ? (
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border bg-secondary/30 px-3 py-2 text-sm">
+              <Checkbox checked={sameAsLast} onCheckedChange={(v) => toggleSameAsLast(v === true)} />
+              <span className="font-medium">Same as last session</span>
+              <span className="text-xs text-muted-foreground">
+                — fills in the previous session; untick to clear. Edit anything after.
+              </span>
+            </label>
+          ) : null}
+
+          {/* Exercise checklist — filtered by the patient's type */}
           {library.length > 0 ? (
             <div className="rounded-xl border bg-secondary/30 p-3">
               <div className="mb-2 flex items-center gap-2 text-sm font-medium">
-                <Sparkles className="h-4 w-4 text-primary" /> Quick-add exercises
+                <Sparkles className="h-4 w-4 text-primary" /> Exercises
                 {guessed ? (
                   <span className="text-xs font-normal text-muted-foreground">
                     · suggested for {diagnosis}
@@ -172,19 +261,26 @@ export function AddSessionDialog({
                   />
                 </div>
               </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-2 max-h-44 space-y-1 overflow-y-auto pr-1">
                 {filteredExercises.length === 0 ? (
                   <p className="py-2 text-xs text-muted-foreground">No exercises in this filter.</p>
                 ) : (
                   filteredExercises.map((ex) => (
-                    <button
+                    <label
                       key={ex.id}
-                      type="button"
-                      onClick={() => addExercise(ex)}
-                      className="inline-flex items-center gap-1 rounded-full border bg-card px-2.5 py-1 text-xs hover:bg-primary/10 hover:text-primary"
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-card"
                     >
-                      <Plus className="h-3 w-3" /> {ex.name}
-                    </button>
+                      <Checkbox
+                        checked={checked.has(ex.id)}
+                        onCheckedChange={() => toggleExercise(ex)}
+                      />
+                      <span className="flex-1">{ex.name}</span>
+                      {ex.default_sets != null || ex.default_reps != null ? (
+                        <span className="text-xs text-muted-foreground">
+                          {ex.default_sets ?? "-"}×{ex.default_reps ?? "-"}
+                        </span>
+                      ) : null}
+                    </label>
                   ))
                 )}
               </div>
@@ -192,13 +288,18 @@ export function AddSessionDialog({
           ) : null}
 
           <div className="grid gap-4 sm:grid-cols-2">
-            {field("subjective", "Subjective (S)")}
-            {field("objective", "Objective (O)")}
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="exercises_performed">Exercises performed</Label>
+              <Textarea
+                id="exercises_performed"
+                rows={4}
+                placeholder="Tick exercises above, or type your own — one per line."
+                {...register("exercises_performed")}
+              />
+            </div>
+            {field("sets_reps", "Sets & reps")}
             {field("rom", "Range of motion (ROM)")}
             {field("muscle_strength", "Muscle strength")}
-            {field("exercises_performed", "Exercises performed")}
-            {field("sets_reps", "Sets & reps")}
-            {field("manual_therapy", "Manual therapy")}
             <div className="space-y-1.5">
               <Label htmlFor="modalities">Electrotherapy / modalities</Label>
               <Textarea id="modalities" rows={2} {...register("modalities")} />
@@ -217,7 +318,6 @@ export function AddSessionDialog({
             </div>
             {field("patient_response", "Patient response")}
             {field("observations", "Clinical observations")}
-            {field("improvements", "Improvements")}
             {field("next_plan", "Next-session plan")}
           </div>
 
