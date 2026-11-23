@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -141,12 +142,12 @@ export function AssignExercisesDialog({
               <Input id="plan-title" value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="plan-start">Start date</Label>
-              <Input id="plan-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+              <Label>Start date</Label>
+              <DatePicker value={startDate} onChange={setStartDate} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="plan-end">End date</Label>
-              <Input id="plan-end" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+              <Label>End date</Label>
+              <DatePicker value={endDate} onChange={setEndDate} min={startDate} />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="plan-notes">Overall instructions</Label>

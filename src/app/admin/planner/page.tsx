@@ -58,6 +58,20 @@ export default async function PlannerPage({
   const lib = (library as Exercise[]) ?? [];
   const patientOptions = (allPatients as { id: string; full_name: string }[]) ?? [];
 
+  // Accepted skips from today onward — used to disable those patients in the
+  // "Schedule day" picker on their skipped dates.
+  const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const { data: skipRows } = await supabase
+    .from("program_days")
+    .select("performed_on, program:treatment_programs(patient_id)")
+    .eq("status", "skipped")
+    .gte("performed_on", todayStr);
+  const skips = (
+    (skipRows as unknown as Array<{ performed_on: string; program: { patient_id: string } | null }>) ?? []
+  )
+    .filter((r) => r.program?.patient_id)
+    .map((r) => ({ patientId: r.program!.patient_id, date: r.performed_on }));
+
   const list = (appts as ApptWithPatient[]) ?? [];
   const patientIds = Array.from(new Set(list.map((a) => a.patient?.id).filter(Boolean))) as string[];
 
@@ -101,7 +115,7 @@ export default async function PlannerPage({
                 </Link>
               </Button>
             </div>
-            <ScheduleDayDialog patients={patientOptions} defaultDate={toDateInput(day)} />
+            <ScheduleDayDialog patients={patientOptions} defaultDate={toDateInput(day)} skips={skips} />
           </div>
         }
       />

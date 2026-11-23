@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -148,8 +149,12 @@ export function AppointmentFormDialog({
 
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-1.5">
-              <Label htmlFor="date">Date *</Label>
-              <Input id="date" type="date" {...register("date", { required: true })} />
+              <Label>Date *</Label>
+              <input type="hidden" {...register("date", { required: true })} />
+              <DatePicker
+                value={watch("date")}
+                onChange={(v) => setValue("date", v, { shouldDirty: true })}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="start_time">Start *</Label>

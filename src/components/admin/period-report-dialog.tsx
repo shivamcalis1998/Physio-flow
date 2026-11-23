@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "@/components/ui/sonner";
 import { sharePeriodReport } from "@/lib/actions/reports";
 
@@ -77,12 +78,12 @@ export function PeriodReportDialog({
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="from">From</Label>
-              <Input id="from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+              <Label>From</Label>
+              <DatePicker value={from} onChange={setFrom} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="to">To</Label>
-              <Input id="to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+              <Label>To</Label>
+              <DatePicker value={to} onChange={setTo} min={from} />
             </div>
           </div>
           <div className="space-y-1.5">

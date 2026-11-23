@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Select,
   SelectContent,
@@ -198,8 +199,13 @@ export function PatientFormDialog({
                 ) : null}
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="date_of_birth">Date of birth</Label>
-                <Input id="date_of_birth" type="date" {...register("date_of_birth")} />
+                <Label>Date of birth</Label>
+                <DatePicker
+                  value={watch("date_of_birth")}
+                  max={new Date().toISOString().slice(0, 10)}
+                  onChange={(v) => setValue("date_of_birth", v, { shouldDirty: true })}
+                  placeholder="Select date of birth"
+                />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="gender">Gender</Label>

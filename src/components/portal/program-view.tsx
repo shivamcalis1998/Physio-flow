@@ -65,16 +65,22 @@ export function ProgramView({
           </div>
 
           {active ? (
-            program.skip_requested_day === program.current_day ? (
+            program.skip_requested_date ? (
               <div className="mt-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
-                You requested to skip <strong>Day {program.current_day}</strong> — waiting for the
-                clinic to confirm.
+                You requested to skip{" "}
+                <strong>
+                  {formatDate(program.skip_requested_date)}
+                  {program.skip_requested_to && program.skip_requested_to !== program.skip_requested_date
+                    ? ` – ${formatDate(program.skip_requested_to)}`
+                    : ""}
+                </strong>{" "}
+                — waiting for the clinic to Accept or Deny.
               </div>
             ) : (
               <div className="mt-4">
-                <RequestSkipButton programId={program.id} day={program.current_day} />
+                <RequestSkipButton programId={program.id} />
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Can&apos;t do today&apos;s session? Ask the clinic to skip it.
+                  Going to miss a day? Request to skip a future date.
                 </p>
               </div>
             )

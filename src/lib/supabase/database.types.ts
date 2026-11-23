@@ -315,6 +315,8 @@ export interface TreatmentProgram {
   skip_requested_day: number | null;
   skip_request_note: string | null;
   skip_requested_at: string | null;
+  skip_requested_date: string | null;
+  skip_requested_to: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;

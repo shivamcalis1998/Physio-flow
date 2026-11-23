@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Select,
   SelectContent,
@@ -61,9 +62,12 @@ function restack(list: Selected[], startFrom: string): Selected[] {
 export function ScheduleDayDialog({
   patients,
   defaultDate,
+  skips = [],
 }: {
   patients: PatientOption[];
   defaultDate: string;
+  /** Accepted skips: these patients can't be scheduled on their skip date. */
+  skips?: { patientId: string; date: string }[];
 }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
@@ -84,6 +88,12 @@ export function ScheduleDayDialog({
     }
   }, [open, defaultDate]);
 
+  // Patients with an accepted skip on the currently selected date.
+  const skippedForDate = React.useMemo(
+    () => new Set(skips.filter((s) => s.date === date).map((s) => s.patientId)),
+    [skips, date]
+  );
+
   const chosen = new Set(sel.map((s) => s.id));
   const filtered = React.useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -93,7 +103,15 @@ export function ScheduleDayDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patients, q, sel]);
 
+  function onDateChange(value: string) {
+    setDate(value);
+    // Drop any already-selected patient who is skipped on the new date.
+    const skippedNow = new Set(skips.filter((s) => s.date === value).map((s) => s.patientId));
+    setSel((prev) => restack(prev.filter((s) => !skippedNow.has(s.id)), startFrom));
+  }
+
   function add(p: PatientOption) {
+    if (skippedForDate.has(p.id)) return;
     setSel((prev) =>
       restack([...prev, { id: p.id, name: p.full_name, time: startFrom, duration: defaultDur }], startFrom)
     );
@@ -104,6 +122,7 @@ export function ScheduleDayDialog({
     setSel((prev) => {
       const next = [...prev];
       for (const p of filtered) {
+        if (skippedForDate.has(p.id)) continue;
         next.push({ id: p.id, name: p.full_name, time: startFrom, duration: defaultDur });
       }
       return restack(next, startFrom);
@@ -174,8 +193,8 @@ export function ScheduleDayDialog({
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="sd-date">Date</Label>
-              <Input id="sd-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <Label>Date</Label>
+              <DatePicker value={date} onChange={onDateChange} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="sd-start">Start from</Label>
@@ -236,15 +255,29 @@ export function ScheduleDayDialog({
                       : "All patients added."}
                 </p>
               ) : (
-                filtered.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => add(p)}
-                    className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-secondary"
-                  >
-                    <Plus className="h-4 w-4 text-primary" /> {p.full_name}
-                  </button>
-                ))
+                filtered.map((p) => {
+                  const isSkipped = skippedForDate.has(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() => add(p)}
+                      disabled={isSkipped}
+                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
+                    >
+                      {isSkipped ? (
+                        <X className="h-4 w-4 text-muted-foreground" />
+                      ) : (
+                        <Plus className="h-4 w-4 text-primary" />
+                      )}
+                      <span className={isSkipped ? "text-muted-foreground" : ""}>{p.full_name}</span>
+                      {isSkipped ? (
+                        <span className="ml-auto rounded-full bg-warning/15 px-2 py-0.5 text-xs text-warning">
+                          Skipped this day
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })
               )}
             </div>
             {filtered.length > 1 ? (

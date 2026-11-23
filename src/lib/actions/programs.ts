@@ -8,6 +8,7 @@ import { assertAdmin, assertPatient } from "@/lib/auth";
 import { sendEmail } from "@/lib/email";
 import { notifyUser } from "@/lib/notify";
 import { sendPushToUser } from "@/lib/push";
+import { syncDeleteEvent } from "@/lib/google/calendar";
 import type { ActionResult } from "./patients";
 import type { DayStatus, NotificationType } from "@/lib/supabase/database.types";
 
@@ -337,30 +338,26 @@ export async function markProgramDay(
   }
 }
 
-/* PATIENT: request to skip the current day (admin must confirm). */
+/* PATIENT: request to skip a future date range (admin accepts/denies). */
 export async function requestSkipDay(
   programId: string,
+  from: string,
+  to: string,
   note?: string
 ): Promise<ActionResult> {
   try {
     await assertPatient();
     const supabase = createClient();
 
-    // One action per calendar day: if today's day is already logged, the
-    // patient can't request a skip for it (same rule the admin follows).
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-    const { count: loggedTodayCount } = await supabase
-      .from("program_days")
-      .select("id", { count: "exact", head: true })
-      .eq("program_id", programId)
-      .eq("performed_on", today);
-    if ((loggedTodayCount ?? 0) > 0) {
-      return { ok: false, error: "Today's session is already logged. Please try again tomorrow." };
-    }
+    if (!from) return { ok: false, error: "Please pick a future date to skip." };
+    const end = to || from;
 
+    // The RPC validates the range + enforces a single pending request.
     const { error } = await supabase.rpc("request_skip_day", {
       p_program_id: programId,
       p_note: note ?? null,
+      p_from: from,
+      p_to: end,
     });
     if (error) return { ok: false, error: error.message };
 
@@ -370,7 +367,7 @@ export async function requestSkipDay(
       const admin = createAdminClient();
       const { data: prog } = await admin
         .from("treatment_programs")
-        .select("patient_id, current_day")
+        .select("patient_id")
         .eq("id", programId)
         .maybeSingle();
       const { data: adminRole } = await admin
@@ -386,11 +383,16 @@ export async function requestSkipDay(
           .maybeSingle();
         const who = pat?.full_name ?? "A patient";
         const reason = (note ?? "").trim();
+        const fmt = (d: string) =>
+          new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          });
+        const when = end === from ? fmt(from) : `${fmt(from)} – ${fmt(end)}`;
         await sendPushToUser(adminRole.user_id, {
           title: "Skip requested",
-          body:
-            `${who} requested to skip Day ${prog.current_day}.` +
-            (reason ? ` Reason: ${reason}` : ""),
+          body: `${who} requested to skip ${when}.` + (reason ? ` Reason: ${reason}` : ""),
           url: `/admin/patients/${prog.patient_id}`,
         });
         // Email the admin too (reliable channel; mirrors new-appointment).
@@ -400,9 +402,9 @@ export async function requestSkipDay(
             to: adminEmail,
             subject: `Skip requested — ${who}`,
             html:
-              `<p>${who} requested to skip <strong>Day ${prog.current_day}</strong>.</p>` +
+              `<p>${who} requested to skip <strong>${when}</strong>.</p>` +
               (reason ? `<p><strong>Reason:</strong> ${reason}</p>` : "") +
-              `<p>Open their profile in the admin app to confirm or override.</p>`,
+              `<p>Open their profile in the admin app to Accept or Deny.</p>`,
           });
         }
       }
@@ -428,7 +430,12 @@ export async function dismissSkipRequest(
     const supabase = createClient();
     const { error } = await supabase
       .from("treatment_programs")
-      .update({ skip_requested_day: null, skip_request_note: null, skip_requested_at: null })
+      .update({
+        skip_requested_day: null,
+        skip_request_note: null,
+        skip_requested_at: null,
+        skip_requested_date: null,
+      })
       .eq("id", programId);
     if (error) return { ok: false, error: error.message };
     await notifyPatientById(supabase, patientId, {
@@ -438,6 +445,109 @@ export async function dismissSkipRequest(
       link: "/portal/plan",
     });
     revalidatePath(`/admin/patients/${patientId}`);
+    revalidatePath("/portal");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/* ADMIN: accept a patient's skip request — records the requested date as a
+ * skipped day and advances the program. (Completed can only be marked today.) */
+export async function acceptSkipRequest(
+  programId: string,
+  patientId: string
+): Promise<ActionResult> {
+  try {
+    const session = await assertAdmin();
+    const supabase = createClient();
+    const { data: program } = await supabase
+      .from("treatment_programs")
+      .select("current_day, status, skip_requested_date, skip_requested_to")
+      .eq("id", programId)
+      .maybeSingle();
+    if (!program) return { ok: false, error: "Program not found" };
+    if (program.status !== "active") return { ok: false, error: "Program is not active" };
+    if (!program.skip_requested_date) return { ok: false, error: "No pending skip request" };
+
+    const from = program.skip_requested_date;
+    const to = program.skip_requested_to ?? from;
+
+    // Every date in the range → one skipped day in the history.
+    const dates: string[] = [];
+    const cur = new Date(`${from}T00:00:00`);
+    const end = new Date(`${to}T00:00:00`);
+    while (cur <= end && dates.length < 90) {
+      dates.push(
+        `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, "0")}-${String(
+          cur.getDate()
+        ).padStart(2, "0")}`
+      );
+      cur.setDate(cur.getDate() + 1);
+    }
+
+    const rows = dates.map((d, i) => ({
+      program_id: programId,
+      day_number: program.current_day + i,
+      status: "skipped" as const,
+      performed_on: d,
+      marked_by: session.userId,
+    }));
+    const { error } = await supabase.from("program_days").insert(rows);
+    if (error) return { ok: false, error: error.message };
+
+    await supabase
+      .from("treatment_programs")
+      .update({
+        current_day: program.current_day + dates.length,
+        skip_requested_day: null,
+        skip_request_note: null,
+        skip_requested_at: null,
+        skip_requested_date: null,
+        skip_requested_to: null,
+      })
+      .eq("id", programId);
+
+    // Remove this patient's scheduled appointments that fall in the skipped
+    // range (so they drop off the planner automatically).
+    const startUtc = new Date(`${from}T00:00:00`).toISOString();
+    const endExclusive = new Date(`${to}T00:00:00`);
+    endExclusive.setDate(endExclusive.getDate() + 1);
+    const { data: appts } = await supabase
+      .from("appointments")
+      .select("google_event_id")
+      .eq("patient_id", patientId)
+      .eq("status", "scheduled")
+      .gte("starts_at", startUtc)
+      .lt("starts_at", endExclusive.toISOString());
+    for (const a of (appts as { google_event_id: string | null }[]) ?? []) {
+      if (a.google_event_id) await syncDeleteEvent(a.google_event_id);
+    }
+    await supabase
+      .from("appointments")
+      .delete()
+      .eq("patient_id", patientId)
+      .eq("status", "scheduled")
+      .gte("starts_at", startUtc)
+      .lt("starts_at", endExclusive.toISOString());
+
+    const fmt = (d: string) =>
+      new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+    const when = to === from ? fmt(from) : `${fmt(from)} – ${fmt(to)}`;
+    await notifyPatientById(supabase, patientId, {
+      type: "system",
+      title: "Skip approved",
+      body: `Your request to skip ${when} was approved.`,
+      link: "/portal/plan",
+    });
+
+    revalidatePath(`/admin/patients/${patientId}`);
+    revalidatePath("/admin/planner");
+    revalidatePath("/admin/appointments");
     revalidatePath("/portal");
     return { ok: true };
   } catch (e) {

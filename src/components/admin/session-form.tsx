@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Select,
   SelectContent,
@@ -72,7 +73,7 @@ export function AddSessionDialog({
   lastSession?: CarrySession | null;
 }) {
   const router = useRouter();
-  const { register, handleSubmit, reset, getValues, setValue, formState: { isSubmitting } } =
+  const { register, handleSubmit, reset, getValues, setValue, watch, formState: { isSubmitting } } =
     useForm<SessionInput>({ defaultValues: { patient_id: patientId, session_date: todayIso() } });
 
   const [open, setOpen] = React.useState(false);
@@ -205,8 +206,12 @@ export function AddSessionDialog({
           <input type="hidden" {...register("patient_id")} />
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="session_date">Session date *</Label>
-              <Input id="session_date" type="date" {...register("session_date", { required: true })} />
+              <Label>Session date *</Label>
+              <input type="hidden" {...register("session_date", { required: true })} />
+              <DatePicker
+                value={watch("session_date")}
+                onChange={(v) => setValue("session_date", v, { shouldDirty: true })}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="pain_score">Pain score (0–10)</Label>

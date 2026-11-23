@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -143,7 +144,11 @@ export function ProgressPanel({
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="recorded_on">Date</Label>
-                  <Input id="recorded_on" type="date" {...register("recorded_on", { required: true })} />
+                  <input type="hidden" {...register("recorded_on", { required: true })} />
+                  <DatePicker
+                    value={watch("recorded_on")}
+                    onChange={(v) => setValue("recorded_on", v, { shouldDirty: true })}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="value">Value</Label>

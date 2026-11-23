@@ -38,6 +38,7 @@ import {
   undoLastDay,
   completeProgram,
   dismissSkipRequest,
+  acceptSkipRequest,
 } from "@/lib/actions/programs";
 import { offerWhatsApp } from "@/lib/whatsapp-toast";
 import { formatDate, formatClockRange, cn } from "@/lib/utils";
@@ -330,30 +331,39 @@ export function ProgramManager({
             )}
           </div>
 
-          {/* Patient skip request */}
-          {isActive && program.skip_requested_day === program.current_day ? (
+          {/* Patient skip request (for a future date) */}
+          {isActive && program.skip_requested_date ? (
             <div className="rounded-xl border border-warning/40 bg-warning/10 p-4">
               <p className="text-sm font-medium text-warning">
-                Patient requested to skip Day {program.current_day}
+                Patient requested to skip {formatDate(program.skip_requested_date)}
+                {program.skip_requested_to && program.skip_requested_to !== program.skip_requested_date
+                  ? ` – ${formatDate(program.skip_requested_to)}`
+                  : ""}
               </p>
               {program.skip_request_note ? (
                 <p className="mt-1 text-sm text-muted-foreground">
                   &ldquo;{program.skip_request_note}&rdquo;
                 </p>
               ) : null}
-              <p className="mt-2 text-xs text-muted-foreground">
-                Confirm it as <strong>Skip day</strong> below, mark it <strong>completed</strong>{" "}
-                instead, or dismiss the request.
-              </p>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mt-1"
-                disabled={busy}
-                onClick={() => run(() => dismissSkipRequest(program.id, patientId), "Request dismissed")}
-              >
-                Dismiss request
-              </Button>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    run(() => acceptSkipRequest(program.id, patientId), "Skip accepted")
+                  }
+                >
+                  <SkipForward className="h-4 w-4" /> Accept skip
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => run(() => dismissSkipRequest(program.id, patientId), "Skip denied")}
+                >
+                  Deny
+                </Button>
+              </div>
             </div>
           ) : null}
 

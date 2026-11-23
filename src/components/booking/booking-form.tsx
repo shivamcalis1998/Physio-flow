@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form";
 import { Loader2, CheckCircle2, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/sonner";
@@ -18,6 +19,7 @@ export function BookingForm() {
     register,
     handleSubmit,
     setValue,
+    watch,
     formState: { isSubmitting, errors },
   } = useForm<BookingInput>();
 
@@ -112,7 +114,13 @@ export function BookingForm() {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="preferred_date">Preferred date</Label>
-          <Input id="preferred_date" type="date" {...register("preferred_date")} />
+          <input type="hidden" {...register("preferred_date")} />
+          <DatePicker
+            value={watch("preferred_date")}
+            min={new Date().toISOString().slice(0, 10)}
+            onChange={(v) => setValue("preferred_date", v, { shouldDirty: true })}
+            placeholder="Preferred date"
+          />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="preferred_time">Preferred time</Label>
