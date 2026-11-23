@@ -270,10 +270,27 @@ export async function markProgramDay(
       return { ok: false, error: "End time must be after the start time." };
     }
 
+    // Only one program day may be logged per calendar day (clinic timezone).
+    // Prevents marking completed/skipped multiple times on the same date.
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const { data: already } = await supabase
+      .from("program_days")
+      .select("id")
+      .eq("program_id", programId)
+      .eq("performed_on", today)
+      .maybeSingle();
+    if (already) {
+      return {
+        ok: false,
+        error: "A day is already logged for this patient today. You can mark the next day tomorrow.",
+      };
+    }
+
     const { error } = await supabase.from("program_days").insert({
       program_id: programId,
       day_number: program.current_day,
       status,
+      performed_on: today,
       started_at: startedAt,
       ended_at: endedAt,
       notes: notes || null,
@@ -329,6 +346,20 @@ export async function requestSkipDay(
   try {
     await assertPatient();
     const supabase = createClient();
+
+    // One action per calendar day: if today's day is already logged, the
+    // patient can't request a skip for it (same rule the admin follows).
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const { data: loggedToday } = await supabase
+      .from("program_days")
+      .select("id")
+      .eq("program_id", programId)
+      .eq("performed_on", today)
+      .maybeSingle();
+    if (loggedToday) {
+      return { ok: false, error: "Today's session is already logged. Please try again tomorrow." };
+    }
+
     const { error } = await supabase.rpc("request_skip_day", {
       p_program_id: programId,
       p_note: note ?? null,

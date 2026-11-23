@@ -27,6 +27,55 @@ import { toast } from "@/components/ui/sonner";
 import { createPatient, updatePatient } from "@/lib/actions/patients";
 import type { Patient } from "@/lib/supabase/database.types";
 
+// Preset suggestions — pickable from a dropdown, but a custom value can still
+// be typed. Keeps data entry fast and consistent across patients.
+const GENDER_OPTIONS = ["Male", "Female", "Other"];
+const DIAGNOSIS_OPTIONS = [
+  "Osteoarthritis - Knee",
+  "Total Knee Replacement (TKR)",
+  "Hip Replacement (THR)",
+  "Frozen Shoulder",
+  "Rotator Cuff Injury",
+  "Cervical Spondylosis",
+  "Lumbar Spondylosis",
+  "Low Back Pain",
+  "Sciatica",
+  "Ankle Sprain",
+  "Plantar Fasciitis",
+  "Tennis Elbow",
+  "ACL Reconstruction",
+  "Post-fracture Rehabilitation",
+  "Stroke (Hemiplegia)",
+  "Parkinson's Disease",
+  "Sports Injury",
+  "Postural Dysfunction",
+];
+const PAIN_LOCATION_OPTIONS = [
+  "Knee",
+  "Shoulder",
+  "Neck",
+  "Lower back",
+  "Upper back",
+  "Hip",
+  "Ankle",
+  "Foot",
+  "Wrist",
+  "Elbow",
+  "Hand",
+  "Leg",
+  "Arm",
+];
+
+function Suggestions({ id, options }: { id: string; options: string[] }) {
+  return (
+    <datalist id={id}>
+      {options.map((o) => (
+        <option key={o} value={o} />
+      ))}
+    </datalist>
+  );
+}
+
 type FormValues = {
   full_name: string;
   date_of_birth: string;
@@ -154,7 +203,8 @@ export function PatientFormDialog({
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="gender">Gender</Label>
-                <Input id="gender" placeholder="Optional" {...register("gender")} />
+                <Input id="gender" placeholder="Select or type" list="gender-options" {...register("gender")} />
+                <Suggestions id="gender-options" options={GENDER_OPTIONS} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="phone">Phone</Label>
@@ -186,11 +236,13 @@ export function PatientFormDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="diagnosis">Diagnosis</Label>
-                <Input id="diagnosis" {...register("diagnosis")} />
+                <Input id="diagnosis" placeholder="Select or type" list="diagnosis-options" {...register("diagnosis")} />
+                <Suggestions id="diagnosis-options" options={DIAGNOSIS_OPTIONS} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="pain_location">Pain location</Label>
-                <Input id="pain_location" {...register("pain_location")} />
+                <Input id="pain_location" placeholder="Select or type" list="pain-location-options" {...register("pain_location")} />
+                <Suggestions id="pain-location-options" options={PAIN_LOCATION_OPTIONS} />
               </div>
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="main_complaint">Main complaint</Label>
