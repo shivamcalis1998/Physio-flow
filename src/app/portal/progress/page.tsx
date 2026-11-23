@@ -3,8 +3,8 @@ import { requirePatient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
+import { PdfActions } from "@/components/shared/pdf-actions";
 import { ProgressChartsLazy } from "@/components/portal/progress-charts-lazy";
 import { formatDate } from "@/lib/utils";
 import type { ProgressRecord, SharedReport } from "@/lib/supabase/database.types";
@@ -65,11 +65,12 @@ export default async function PortalProgressPage() {
                   <p className="text-xs text-muted-foreground">{formatDate(r.created_at)}</p>
                 </div>
                 {r.file_path ? (
-                  <Button asChild variant="outline" size="sm">
-                    <a href={`/portal/reports/${r.id}`} target="_blank" rel="noreferrer">
-                      <Download className="h-4 w-4" /> Open
-                    </a>
-                  </Button>
+                  <PdfActions
+                    url={`/portal/reports/${r.id}`}
+                    filename={`${r.title ? r.title.replace(/[^a-z0-9._-]+/gi, "-") : "report"}.pdf`}
+                    title={r.title}
+                    downloadLabel="Open"
+                  />
                 ) : null}
               </div>
             ))

@@ -6,8 +6,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * Download a report that was explicitly shared with the signed-in patient.
- * RLS guarantees the patient can only read their own shared reports; we then
- * mint a short-lived signed URL for the private storage object and redirect.
+ * RLS guarantees the patient can only read their own shared reports. We stream
+ * the file through this route (same-origin, attachment) rather than redirecting
+ * to an external signed URL — so it downloads cleanly inside an installed PWA
+ * instead of opening a blank standalone window.
  */
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
   try {
@@ -19,7 +21,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   const supabase = createClient();
   const { data: report } = await supabase
     .from("shared_reports")
-    .select("file_path, is_shared")
+    .select("file_path, title, is_shared")
     .eq("id", params.id)
     .eq("is_shared", true)
     .maybeSingle();
@@ -28,12 +30,22 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     return new NextResponse("Report not available", { status: 404 });
   }
 
-  const { data: signed, error } = await supabase.storage
+  const { data: file, error } = await supabase.storage
     .from("reports")
-    .createSignedUrl(report.file_path, 60, { download: true });
+    .download(report.file_path);
 
-  if (error || !signed) {
-    return new NextResponse("Could not generate download link", { status: 500 });
+  if (error || !file) {
+    return new NextResponse("Could not load the report", { status: 500 });
   }
-  return NextResponse.redirect(signed.signedUrl);
+
+  const safeName =
+    (report.title ? report.title.replace(/[^a-z0-9._-]+/gi, "-") : "report") + ".pdf";
+
+  return new NextResponse(file as unknown as BodyInit, {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="${safeName}"`,
+      "Cache-Control": "no-store",
+    },
+  });
 }
