@@ -78,6 +78,60 @@ export async function setPatientStatus(
 }
 
 /**
+ * Permanently delete a patient and ALL of their data. Irreversible.
+ *
+ * Deleting the patient row cascades to their appointments, treatment sessions,
+ * clinical assessments, progress records, exercise plans (+ items/completions),
+ * treatment programs, reminders, documents and shared report rows. Any public
+ * booking request that was converted into this patient simply has its link
+ * nulled (the request stays in the inbox history).
+ *
+ * If the patient had a portal login, that account is also removed, which
+ * cascades their profile + notifications and frees the email for future use.
+ * Uses the service-role client (admin-only, server only).
+ */
+export async function deletePatient(id: string): Promise<ActionResult> {
+  try {
+    await assertAdmin();
+    const admin = createAdminClient();
+
+    const { data: patient, error: pErr } = await admin
+      .from("patients")
+      .select("id, profile_id")
+      .eq("id", id)
+      .single();
+    if (pErr || !patient) return { ok: false, error: "Patient not found" };
+
+    // Never allow deleting a record linked to the single admin account.
+    if (patient.profile_id) {
+      const { data: roleRow } = await admin
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", patient.profile_id)
+        .maybeSingle();
+      if (roleRow?.role === "admin") {
+        return { ok: false, error: "This record is linked to the admin account and cannot be deleted." };
+      }
+    }
+
+    const { error: delErr } = await admin.from("patients").delete().eq("id", id);
+    if (delErr) return { ok: false, error: delErr.message };
+
+    // Remove the linked portal login (cascades profile + notifications).
+    // Non-fatal: the patient data is already gone if this step fails.
+    if (patient.profile_id) {
+      await admin.auth.admin.deleteUser(patient.profile_id).catch(() => {});
+    }
+
+    revalidatePath("/admin/patients");
+    revalidatePath("/admin");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/**
  * Create / invite a login account for a patient and link it to their record.
  * Uses the service-role client (server only). Sends an invite email with a
  * setup link so the patient can create their own password.

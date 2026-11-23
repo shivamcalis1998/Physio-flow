@@ -165,7 +165,7 @@ export default async function PatientProfilePage({ params }: { params: { id: str
               defaultPatientId={p.id}
               lockPatient
             />
-            <PatientActions patient={p} />
+            <PatientActions patient={p} redirectTo="/admin/patients" />
           </div>
         }
       />
