@@ -52,29 +52,56 @@ export function NotificationsBell({
     setLoading(false);
   }, [recipientId]);
 
-  // Live unread count (and refresh the list if the dropdown is open).
+  // Keep `open` in a ref so the realtime channel isn't torn down on every toggle.
+  const openRef = React.useRef(open);
+  openRef.current = open;
+
+  // Live unread count via realtime. On mobile/installed PWAs the socket can be
+  // suspended while the app is backgrounded, so we also refresh the moment the
+  // app returns to the foreground (event-driven — no periodic polling).
   React.useEffect(() => {
     const supabase = supabaseRef.current;
-    const channel = supabase
-      .channel("notifications-bell")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "notifications",
-          filter: `recipient_id=eq.${recipientId}`,
-        },
-        () => {
-          refreshUnread();
-          if (open) loadRecent();
-        }
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let active = true;
+
+    const onChange = () => {
+      refreshUnread();
+      if (openRef.current) loadRecent();
     };
-  }, [recipientId, open, refreshUnread, loadRecent]);
+
+    (async () => {
+      // Authenticate the realtime socket so RLS actually delivers the rows.
+      const { data } = await supabase.auth.getSession();
+      if (!active) return;
+      if (data.session?.access_token) supabase.realtime.setAuth(data.session.access_token);
+      channel = supabase
+        .channel("notifications-bell")
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "notifications",
+            filter: `recipient_id=eq.${recipientId}`,
+          },
+          onChange
+        )
+        .subscribe();
+    })();
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") onChange();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+
+    return () => {
+      active = false;
+      if (channel) supabase.removeChannel(channel);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [recipientId, refreshUnread, loadRecent]);
 
   function onOpenChange(next: boolean) {
     setOpen(next);
