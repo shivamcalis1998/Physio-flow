@@ -31,6 +31,11 @@ self.addEventListener("push", (event) => {
     tag: data.tag || undefined,
     data: { url: data.url || "/" },
   };
+  // Keep the app-icon badge in sync with the real unread count.
+  if (typeof data.count === "number" && self.navigator) {
+    if (data.count > 0) self.navigator.setAppBadge?.(data.count).catch(() => {});
+    else self.navigator.clearAppBadge?.().catch(() => {});
+  }
   event.waitUntil(self.registration.showNotification(title, options));
 });
 

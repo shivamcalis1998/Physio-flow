@@ -103,6 +103,27 @@ export function NotificationsBell({
     };
   }, [recipientId, refreshUnread, loadRecent]);
 
+  // Keep the installed-app icon badge in sync with this user's unread count.
+  React.useEffect(() => {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (n?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (unread > 0) {
+      nav.setAppBadge?.(unread).catch(() => {});
+    } else {
+      nav.clearAppBadge?.().catch(() => {});
+      // Also dismiss any lingering push notifications in the tray — Android
+      // counts those on the app icon even after they're marked read in-app.
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.ready
+          .then((reg) => reg.getNotifications())
+          .then((notes) => notes.forEach((n) => n.close()))
+          .catch(() => {});
+      }
+    }
+  }, [unread]);
+
   function onOpenChange(next: boolean) {
     setOpen(next);
     if (next) loadRecent();

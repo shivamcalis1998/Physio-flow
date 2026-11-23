@@ -159,7 +159,12 @@ export default async function PlannerPage({
 
                     <div className="flex items-center gap-2 lg:shrink-0">
                       {pt ? (
-                        <AddSessionDialog patientId={pt.id} library={lib} diagnosis={pt.diagnosis} />
+                        <AddSessionDialog
+                          patientId={pt.id}
+                          library={lib}
+                          diagnosis={pt.diagnosis}
+                          lastSession={lastSessionByPatient.get(pt.id) ?? null}
+                        />
                       ) : null}
                       <Button asChild variant="ghost" size="sm">
                         <Link href={pt ? `/admin/patients/${pt.id}` : "#"}>

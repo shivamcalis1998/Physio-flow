@@ -38,11 +38,19 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
       .eq("user_id", userId);
     if (!subs || subs.length === 0) return;
 
+    // Current unread count → used to set the app-icon badge accurately.
+    const { count: unread } = await admin
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("recipient_id", userId)
+      .is("read_at", null);
+
     const body = JSON.stringify({
       title: payload.title,
       body: payload.body ?? "",
       url: payload.url ?? "/",
       tag: payload.tag,
+      count: unread ?? undefined,
     });
 
     await Promise.all(
