@@ -35,6 +35,7 @@ interface Selected {
   id: string;
   name: string;
   time: string;
+  duration: number;
 }
 
 function addMinutes(hhmm: string, mins: number): string {
@@ -43,6 +44,18 @@ function addMinutes(hhmm: string, mins: number): string {
   const nh = Math.floor((total % (24 * 60)) / 60);
   const nm = total % 60;
   return `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}`;
+}
+
+/** Re-stack every row's start from `startFrom` using each row's own duration,
+ *  so back-to-back sessions never overlap regardless of their lengths. */
+function restack(list: Selected[], startFrom: string): Selected[] {
+  const out: Selected[] = [];
+  let cursor = startFrom;
+  for (const row of list) {
+    out.push({ ...row, time: cursor });
+    cursor = addMinutes(cursor, row.duration || 0);
+  }
+  return out;
 }
 
 export function ScheduleDayDialog({
@@ -56,7 +69,7 @@ export function ScheduleDayDialog({
   const [open, setOpen] = React.useState(false);
   const [date, setDate] = React.useState(defaultDate);
   const [startFrom, setStartFrom] = React.useState("09:00");
-  const [dur, setDur] = React.useState(45);
+  const [defaultDur, setDefaultDur] = React.useState(45);
   const [type, setType] = React.useState<AppointmentType>("treatment");
   const [q, setQ] = React.useState("");
   const [sel, setSel] = React.useState<Selected[]>([]);
@@ -81,25 +94,43 @@ export function ScheduleDayDialog({
   }, [patients, q, sel]);
 
   function add(p: PatientOption) {
-    setSel((prev) => {
-      const time = prev.length === 0 ? startFrom : addMinutes(prev[prev.length - 1].time, dur);
-      return [...prev, { id: p.id, name: p.full_name, time }];
-    });
+    setSel((prev) =>
+      restack([...prev, { id: p.id, name: p.full_name, time: startFrom, duration: defaultDur }], startFrom)
+    );
     setQ("");
   }
 
   function addAll() {
     setSel((prev) => {
-      const result = [...prev];
-      let last = result.length ? result[result.length - 1].time : null;
+      const next = [...prev];
       for (const p of filtered) {
-        const time = last ? addMinutes(last, dur) : startFrom;
-        result.push({ id: p.id, name: p.full_name, time });
-        last = time;
+        next.push({ id: p.id, name: p.full_name, time: startFrom, duration: defaultDur });
       }
-      return result;
+      return restack(next, startFrom);
     });
     setQ("");
+  }
+
+  function setRowDuration(idx: number, duration: number) {
+    setSel((prev) => {
+      const next = prev.map((x, i) => (i === idx ? { ...x, duration } : x));
+      return restack(next, startFrom); // shift everyone after to avoid clashes
+    });
+  }
+
+  function setRowTime(idx: number, time: string) {
+    // Manual time edit becomes the anchor; everything after re-stacks from it.
+    setSel((prev) => {
+      const next = prev.map((x, i) => (i === idx ? { ...x, time } : x));
+      const head = next.slice(0, idx);
+      const tail = restack(next.slice(idx), time);
+      return [...head, ...tail];
+    });
+  }
+
+  function onStartFromChange(value: string) {
+    setStartFrom(value);
+    setSel((prev) => restack(prev, value));
   }
 
   async function save() {
@@ -107,7 +138,7 @@ export function ScheduleDayDialog({
     setBusy(true);
     const res = await scheduleDay(
       date,
-      sel.map((s) => ({ patient_id: s.id, start_time: s.time, duration: dur, type }))
+      sel.map((s) => ({ patient_id: s.id, start_time: s.time, duration: s.duration, type }))
     );
     setBusy(false);
     if (!res.ok) return toast.error(res.error ?? "Could not schedule");
@@ -118,7 +149,7 @@ export function ScheduleDayDialog({
       const names = failed
         .map((f) => sel.find((s) => s.id === f.patient_id)?.name ?? "patient")
         .join(", ");
-      toast.error(`Couldn't schedule ${failed.length}: ${names} (time clash)`);
+      toast.error(`Couldn't schedule ${failed.length}: ${names} (time clash with an existing one)`);
     }
     if (failed.length === 0) setOpen(false);
     router.refresh();
@@ -131,12 +162,12 @@ export function ScheduleDayDialog({
           <CalendarPlus className="h-4 w-4" /> Schedule day
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Schedule the day</DialogTitle>
           <DialogDescription>
-            Pick the patients for a day, then set each one&apos;s time. New patients auto-fill the
-            next slot — edit any time you like.
+            Add patients, then set each one&apos;s own length. Times stack automatically so they
+            never overlap — edit any time or duration and the rest shift.
           </DialogDescription>
         </DialogHeader>
 
@@ -148,11 +179,23 @@ export function ScheduleDayDialog({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="sd-start">Start from</Label>
-              <Input id="sd-start" type="time" value={startFrom} onChange={(e) => setStartFrom(e.target.value)} />
+              <Input
+                id="sd-start"
+                type="time"
+                value={startFrom}
+                onChange={(e) => onStartFromChange(e.target.value)}
+              />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="sd-dur">Minutes each</Label>
-              <Input id="sd-dur" type="number" min={5} step={5} value={dur} onChange={(e) => setDur(Number(e.target.value) || 45)} />
+              <Label htmlFor="sd-dur">Default mins</Label>
+              <Input
+                id="sd-dur"
+                type="number"
+                min={5}
+                step={5}
+                value={defaultDur}
+                onChange={(e) => setDefaultDur(Number(e.target.value) || 45)}
+              />
             </div>
           </div>
           <div className="space-y-1.5">
@@ -183,7 +226,7 @@ export function ScheduleDayDialog({
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search patients…" className="pl-9" />
             </div>
-            <div className="max-h-48 overflow-y-auto rounded-lg border p-1">
+            <div className="max-h-40 overflow-y-auto rounded-lg border p-1">
               {filtered.length === 0 ? (
                 <p className="py-4 text-center text-xs text-muted-foreground">
                   {patients.length === 0
@@ -205,12 +248,7 @@ export function ScheduleDayDialog({
               )}
             </div>
             {filtered.length > 1 ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={addAll}
-              >
+              <Button type="button" variant="ghost" size="sm" onClick={addAll}>
                 <Plus className="h-4 w-4" /> Add all ({filtered.length})
               </Button>
             ) : null}
@@ -224,21 +262,32 @@ export function ScheduleDayDialog({
               </p>
             ) : (
               sel.map((s, idx) => (
-                <div key={s.id} className="flex items-center gap-3 rounded-lg border p-2.5">
+                <div key={s.id} className="flex items-center gap-2 rounded-lg border p-2.5">
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{s.name}</span>
                   <Input
                     type="time"
                     value={s.time}
-                    onChange={(e) =>
-                      setSel((prev) => prev.map((x, i) => (i === idx ? { ...x, time: e.target.value } : x)))
-                    }
-                    className="w-32"
+                    onChange={(e) => setRowTime(idx, e.target.value)}
+                    className="w-28"
+                    aria-label={`${s.name} start time`}
                   />
+                  <div className="flex items-center gap-1">
+                    <Input
+                      type="number"
+                      min={5}
+                      step={5}
+                      value={s.duration}
+                      onChange={(e) => setRowDuration(idx, Number(e.target.value) || 0)}
+                      className="w-20"
+                      aria-label={`${s.name} minutes`}
+                    />
+                    <span className="text-xs text-muted-foreground">min</span>
+                  </div>
                   <Button
                     variant="ghost"
                     size="icon"
                     aria-label="Remove"
-                    onClick={() => setSel((prev) => prev.filter((_, i) => i !== idx))}
+                    onClick={() => setSel((prev) => restack(prev.filter((_, i) => i !== idx), startFrom))}
                   >
                     <X className="h-4 w-4" />
                   </Button>

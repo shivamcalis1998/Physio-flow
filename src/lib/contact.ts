@@ -3,11 +3,24 @@
  * the user's WhatsApp / phone / email app.
  */
 
-/** Normalise a phone number to digits only (WhatsApp wants the country code, no +). */
+// Default country code for local numbers entered without one (India = 91).
+const DEFAULT_COUNTRY_CODE = "91";
+
+/**
+ * Normalise a phone number to digits only, WITH a country code (WhatsApp wants
+ * the full international number and no "+"). A bare 10-digit number is assumed
+ * to be Indian and gets 91 prepended; numbers that already include a country
+ * code (e.g. +91…, 91…) are kept as-is.
+ */
 export function normalisePhone(phone: string | null | undefined): string | null {
   if (!phone) return null;
-  const digits = phone.replace(/[^\d]/g, "");
-  return digits.length >= 8 ? digits : null;
+  let digits = phone.replace(/[^\d]/g, "");
+  if (!digits) return null;
+  // Drop a national trunk "0" prefix (e.g. 08890440709 → 8890440709).
+  if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  // A bare local 10-digit number → prepend the default country code.
+  if (digits.length === 10) digits = DEFAULT_COUNTRY_CODE + digits;
+  return digits.length >= 10 ? digits : null;
 }
 
 /** wa.me click-to-chat link with an optional prefilled message. */
