@@ -12,6 +12,7 @@
 
 import { STRUCTURES } from "./data";
 import type {
+  AnatomyLayer,
   AnatomyStructure,
   BodyRegion,
   LinkedExercise,
@@ -92,7 +93,7 @@ export interface ResolvedStructure {
  */
 export function resolveStructure(
   rawName: string,
-  layer: "muscles" | "skeleton" | "joints"
+  layer: AnatomyLayer
 ): ResolvedStructure {
   const curated = structureForMeshName(rawName);
   if (curated) {
