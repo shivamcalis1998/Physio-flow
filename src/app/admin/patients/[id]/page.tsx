@@ -174,7 +174,7 @@ export default async function PatientProfilePage({ params }: { params: { id: str
               </Button>
             ) : null}
             <Button asChild variant="outline">
-              <Link href={`/admin/anatomy${affectedRegion ? `?region=${affectedRegion}` : ""}`}>
+              <Link href={`/admin/anatomy?patient=${p.id}`}>
                 <PersonStanding className="h-4 w-4 text-primary" /> Anatomy
               </Link>
             </Button>
@@ -227,7 +227,7 @@ export default async function PatientProfilePage({ params }: { params: { id: str
       </div>
 
       <Tabs defaultValue="overview">
-        <TabsList className="!grid w-full grid-cols-2 gap-1 !h-auto sm:!flex sm:!h-10 sm:flex-nowrap sm:overflow-x-auto [&>button]:w-full [&>button]:shrink-0 sm:[&>button]:w-auto [&>button:last-child]:col-span-2 sm:[&>button:last-child]:col-span-1">
+        <TabsList className="grid h-auto w-full grid-cols-3 gap-1 sm:flex sm:h-10 sm:flex-nowrap [&>button]:w-full [&>button]:truncate [&>button]:text-xs sm:[&>button]:w-auto sm:[&>button]:text-sm">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="sessions">Sessions ({sessionList.length})</TabsTrigger>
           <TabsTrigger value="appointments">Appointments ({apptList.length})</TabsTrigger>

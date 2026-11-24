@@ -38,6 +38,7 @@ export const adminNav: NavItem[] = [
 
 export const patientNav: NavItem[] = [
   { label: "Dashboard", href: "/portal", icon: LayoutDashboard, exact: true },
+  { label: "My Condition", href: "/portal/condition", icon: PersonStanding },
   { label: "My Exercises", href: "/portal/exercises", icon: Dumbbell },
   { label: "Appointments", href: "/portal/appointments", icon: CalendarCheck },
   { label: "My Progress", href: "/portal/progress", icon: Activity },

@@ -421,12 +421,21 @@ export function PeriodReportDocument({
   );
 }
 
+export interface AffectedArea {
+  label: string;
+  side: string;
+  pain: number | null;
+  note: string | null;
+}
+
 export function TreatmentSummaryDocument({
   practice,
   patient,
   stats,
   sessions,
   progress,
+  affected = [],
+  affectedDate,
 }: {
   practice: Practice;
   patient: PatientHeaderInfo & {
@@ -437,6 +446,8 @@ export function TreatmentSummaryDocument({
   stats: { planned: number; completed: number; missed: number };
   sessions: SummarySession[];
   progress: ProgressPoint[];
+  affected?: AffectedArea[];
+  affectedDate?: string | null;
 }) {
   return (
     <Document title={`Treatment Summary — ${patient.full_name}`}>
@@ -470,6 +481,29 @@ export function TreatmentSummaryDocument({
             </View>
           </View>
         </View>
+
+        {affected.length ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              Affected areas{affectedDate ? ` (body map — ${fmt(affectedDate)})` : ""}
+            </Text>
+            <View style={styles.tableRow}>
+              <Text style={[styles.th, { width: "40%" }]}>Area</Text>
+              <Text style={[styles.th, { width: "15%" }]}>Pain</Text>
+              <Text style={[styles.th, { width: "45%" }]}>Note</Text>
+            </View>
+            {affected.map((a, i) => (
+              <View key={i} style={styles.tableRow}>
+                <Text style={{ width: "40%" }}>
+                  {a.label}
+                  {a.side !== "central" ? ` (${a.side})` : ""}
+                </Text>
+                <Text style={{ width: "15%" }}>{a.pain != null ? `${a.pain}/10` : "—"}</Text>
+                <Text style={{ width: "45%" }}>{a.note ?? "—"}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
 
         {progress.length ? (
           <View style={styles.section}>

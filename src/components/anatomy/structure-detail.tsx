@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Dumbbell, ExternalLink, Info } from "lucide-react";
+import { useMemo, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { Dumbbell, ExternalLink, Info, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -17,8 +18,15 @@ import {
   type ResolvedStructure,
 } from "@/lib/anatomy/match";
 import { REGION_LABEL } from "@/lib/anatomy/data";
+import { addExercisesToActiveProgram } from "@/lib/actions/anatomy";
 import type { AnatomyStructure, StructureKind } from "@/lib/anatomy/types";
 import type { Exercise } from "@/lib/supabase/database.types";
+
+/** Patient being treated, if the Explorer was opened from a patient. */
+export interface AnatomyPatientContext {
+  id: string;
+  name: string;
+}
 
 function Field({ label, value }: { label: string; value?: React.ReactNode }) {
   if (!value) return null;
@@ -59,13 +67,48 @@ const KIND_LABEL: Record<StructureKind, string> = {
 };
 
 /** Shared related-exercises list + detail dialog. */
-function RelatedExercises({ exercises }: { exercises: Exercise[] }) {
+function RelatedExercises({
+  exercises,
+  patient,
+}: {
+  exercises: Exercise[];
+  patient?: AnatomyPatientContext | null;
+}) {
   const [open, setOpen] = useState<Exercise | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const addToProgram = () => {
+    if (!patient || exercises.length === 0) return;
+    startTransition(async () => {
+      const res = await addExercisesToActiveProgram(
+        patient.id,
+        exercises.map((e) => e.id)
+      );
+      if (res.ok) {
+        toast.success(
+          res.data?.added
+            ? `Added ${res.data.added} exercise${res.data.added > 1 ? "s" : ""} to ${patient.name}'s program.`
+            : `Already in ${patient.name}'s program.`
+        );
+      } else {
+        toast.error(res.error ?? "Could not add exercises.");
+      }
+    });
+  };
+
   return (
     <>
-      <div className="mt-2 flex items-center gap-1.5">
-        <Dumbbell className="h-4 w-4 text-primary" />
-        <p className="text-sm font-medium">Related exercises</p>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Dumbbell className="h-4 w-4 text-primary" />
+          <p className="text-sm font-medium">Related exercises</p>
+        </div>
+        {patient && exercises.length ? (
+          <Button size="sm" onClick={addToProgram} disabled={pending}>
+            <Plus className="h-3.5 w-3.5" />
+            {pending ? "Adding…" : `Add to ${patient.name.split(" ")[0]}'s program`}
+          </Button>
+        ) : null}
       </div>
       {exercises.length ? (
         <ul className="mt-2 space-y-1.5">
@@ -172,9 +215,11 @@ function Header({
 export function StructureDetail({
   structure,
   library,
+  patient,
 }: {
   structure: AnatomyStructure;
   library: Exercise[];
+  patient?: AnatomyPatientContext | null;
 }) {
   const related = useMemo(() => {
     const matches = exercisesForStructure(structure, library).slice(0, 12);
@@ -226,7 +271,7 @@ export function StructureDetail({
           </p>
         ) : null}
         <Separator className="my-3" />
-        <RelatedExercises exercises={related} />
+        <RelatedExercises exercises={related} patient={patient} />
       </div>
     </div>
   );
@@ -236,9 +281,11 @@ export function StructureDetail({
 export function BasicStructureDetail({
   resolved,
   library,
+  patient,
 }: {
   resolved: ResolvedStructure;
   library: Exercise[];
+  patient?: AnatomyPatientContext | null;
 }) {
   const regionLabel = resolved.region ? REGION_LABEL[resolved.region] : "";
   const related = useMemo(() => {
@@ -259,7 +306,7 @@ export function BasicStructureDetail({
           physiotherapy structures.
         </p>
         <Separator className="my-3" />
-        <RelatedExercises exercises={related} />
+        <RelatedExercises exercises={related} patient={patient} />
       </div>
     </div>
   );

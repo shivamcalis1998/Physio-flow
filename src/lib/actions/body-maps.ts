@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { assertAdmin } from "@/lib/auth";
+import { REGIONS } from "@/lib/anatomy/data";
+import { generateSummary } from "@/lib/anatomy/conditions";
 import type { ActionResult } from "./patients";
 
 const pointSchema = z.object({
@@ -62,6 +64,85 @@ export async function saveBodyMapAssessment(
     const { error: pErr } = await supabase.from("body_map_points").insert(rows);
     if (pErr) {
       // Roll back the orphaned header so we don't leave an empty assessment.
+      await supabase.from("body_map_assessments").delete().eq("id", assessment.id);
+      return { ok: false, error: pErr.message };
+    }
+
+    revalidatePath(`/admin/patients/${patientId}`);
+    return { ok: true, data: { id: assessment.id } };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+const structureItemSchema = z.object({
+  structure_id: z.string().trim().min(1),
+  structure_name: z.string().trim().min(1),
+  region: z.string().trim().min(1),
+  side: z.enum(["left", "right", "central"]).default("central"),
+  pain_score: z.coerce.number().int().min(0).max(10).nullable().optional(),
+  pain_type: z.string().trim().max(60).nullable().optional(), // pain quality
+  condition: z.string().trim().max(200).nullable().optional(), // condition id/name
+});
+
+const affectedSchema = z.object({
+  summary: z.string().trim().max(2000).nullable().optional(),
+  items: z.array(structureItemSchema).min(1, "Select at least one structure"),
+});
+
+/**
+ * ADMIN: save a set of anatomy structures (picked in the Anatomy Explorer) as a
+ * dated body-map assessment for a patient — their "condition" — so it shows on
+ * the Body Map and portal without re-marking by hand.
+ */
+export async function saveAffectedStructures(
+  patientId: string,
+  input: z.input<typeof affectedSchema>
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    const session = await assertAdmin();
+    const parsed = affectedSchema.safeParse(input);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid data" };
+    }
+    const supabase = createClient();
+
+    const autoSummary = generateSummary(
+      parsed.data.items.map((it) => ({
+        structureName: it.structure_name,
+        conditionId: it.condition ?? null,
+        pain: it.pain_score ?? null,
+        quality: it.pain_type ?? null,
+      }))
+    );
+
+    const { data: assessment, error: aErr } = await supabase
+      .from("body_map_assessments")
+      .insert({
+        patient_id: patientId,
+        summary: parsed.data.summary || autoSummary || "Affected structures",
+        created_by: session.userId,
+      })
+      .select("id")
+      .single();
+    if (aErr) return { ok: false, error: aErr.message };
+
+    const rows = parsed.data.items.map((it) => {
+      const meta = REGIONS.find((r) => r.id === it.region);
+      return {
+        assessment_id: assessment.id,
+        region: it.region,
+        side: it.side,
+        body_view: meta?.side === "back" ? "back" : "front",
+        pain_score: it.pain_score ?? null,
+        pain_type: it.pain_type ?? null,
+        condition: it.condition ?? null,
+        structure_id: it.structure_id,
+        structure_name: it.structure_name,
+      };
+    });
+    const { error: pErr } = await supabase.from("body_map_points").insert(rows);
+    if (pErr) {
       await supabase.from("body_map_assessments").delete().eq("id", assessment.id);
       return { ok: false, error: pErr.message };
     }

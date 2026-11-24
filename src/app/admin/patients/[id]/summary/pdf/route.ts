@@ -3,13 +3,20 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { getSession } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { getPracticeInfo } from "@/lib/queries/practice";
-import { TreatmentSummaryDocument, type ProgressPoint } from "@/lib/pdf/documents";
+import {
+  TreatmentSummaryDocument,
+  type ProgressPoint,
+  type AffectedArea,
+} from "@/lib/pdf/documents";
 import { METRIC_LABEL } from "@/lib/utils";
+import { REGION_LABEL } from "@/lib/anatomy/data";
 import { pdfHeaders } from "@/lib/pdf/response";
+import type { BodyRegion } from "@/lib/anatomy/types";
 import type {
   Patient,
   TreatmentSession,
   ProgressRecord,
+  BodyMapPoint,
 } from "@/lib/supabase/database.types";
 
 export const dynamic = "force-dynamic";
@@ -21,25 +28,36 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   }
 
   const supabase = createClient();
-  const [{ data: patient }, { data: sessions }, { data: progress }, { count: missed }] =
-    await Promise.all([
-      supabase.from("patients").select("*").eq("id", params.id).maybeSingle(),
-      supabase
-        .from("treatment_sessions")
-        .select("*")
-        .eq("patient_id", params.id)
-        .order("session_date", { ascending: true }),
-      supabase
-        .from("progress_records")
-        .select("*")
-        .eq("patient_id", params.id)
-        .order("recorded_on", { ascending: true }),
-      supabase
-        .from("appointments")
-        .select("id", { count: "exact", head: true })
-        .eq("patient_id", params.id)
-        .eq("status", "missed"),
-    ]);
+  const [
+    { data: patient },
+    { data: sessions },
+    { data: progress },
+    { count: missed },
+    { data: bodyMaps },
+  ] = await Promise.all([
+    supabase.from("patients").select("*").eq("id", params.id).maybeSingle(),
+    supabase
+      .from("treatment_sessions")
+      .select("*")
+      .eq("patient_id", params.id)
+      .order("session_date", { ascending: true }),
+    supabase
+      .from("progress_records")
+      .select("*")
+      .eq("patient_id", params.id)
+      .order("recorded_on", { ascending: true }),
+    supabase
+      .from("appointments")
+      .select("id", { count: "exact", head: true })
+      .eq("patient_id", params.id)
+      .eq("status", "missed"),
+    supabase
+      .from("body_map_assessments")
+      .select("assessment_date, points:body_map_points(*)")
+      .eq("patient_id", params.id)
+      .order("assessment_date", { ascending: false })
+      .limit(1),
+  ]);
 
   if (!patient) return new NextResponse("Patient not found", { status: 404 });
   const p = patient as Patient;
@@ -61,6 +79,16 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       recorded: rows.length,
     })
   );
+
+  const latestMap = (
+    bodyMaps as unknown as { assessment_date: string; points: BodyMapPoint[] }[] | null
+  )?.[0];
+  const affected: AffectedArea[] = (latestMap?.points ?? []).map((pt) => ({
+    label: REGION_LABEL[pt.region as BodyRegion] ?? pt.region,
+    side: pt.side,
+    pain: pt.pain_score,
+    note: pt.structure_name ? `${pt.structure_name}${pt.note ? ` — ${pt.note}` : ""}` : pt.note,
+  }));
 
   const practice = await getPracticeInfo();
 
@@ -93,6 +121,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
           next_plan: s.next_plan,
         })),
       progress: progressPoints,
+      affected,
+      affectedDate: latestMap?.assessment_date ?? null,
     })
   );
 

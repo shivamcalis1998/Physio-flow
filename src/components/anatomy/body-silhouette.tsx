@@ -32,41 +32,39 @@ interface Part {
   shape: Shape;
 }
 
-/* Central parts (drawn once, side = 'central'). */
+/* Central parts (drawn once, side = 'central'). Smooth, anatomical outline. */
 const FRONT_CENTRAL: Part[] = [
-  { region: "head", label: "Head", anchor: [110, 44], shape: { kind: "ellipse", cx: 110, cy: 44, rx: 24, ry: 28 } },
-  { region: "neck", label: "Neck", anchor: [110, 78], shape: { kind: "rect", x: 99, y: 68, w: 22, h: 20, r: 6 } },
-  { region: "chest", label: "Chest / trunk", anchor: [110, 170], shape: { kind: "path", d: "M72 90 L148 90 L150 150 Q150 215 138 244 L82 244 Q70 215 70 150 Z" } },
-  { region: "pelvis", label: "Pelvis", anchor: [110, 266], shape: { kind: "path", d: "M80 246 L140 246 L136 292 L84 292 Z" } },
+  { region: "head", label: "Head", anchor: [110, 44], shape: { kind: "ellipse", cx: 110, cy: 44, rx: 23, ry: 27 } },
+  { region: "neck", label: "Neck", anchor: [110, 76], shape: { kind: "rect", x: 100, y: 64, w: 20, h: 18, r: 9 } },
+  { region: "chest", label: "Chest / trunk", anchor: [110, 168], shape: { kind: "path", d: "M74 92 C74 86 80 83 88 85 L132 85 C140 83 146 86 146 92 L148 150 C149 196 140 234 126 244 L94 244 C80 234 71 196 72 150 Z" } },
+  { region: "pelvis", label: "Pelvis", anchor: [110, 270], shape: { kind: "path", d: "M84 244 L136 244 L132 288 C131 296 125 300 118 300 L102 300 C95 300 89 296 88 288 Z" } },
 ];
 
 const BACK_CENTRAL: Part[] = [
-  { region: "head", label: "Head", anchor: [110, 44], shape: { kind: "ellipse", cx: 110, cy: 44, rx: 24, ry: 28 } },
-  { region: "neck", label: "Neck", anchor: [110, 78], shape: { kind: "rect", x: 99, y: 68, w: 22, h: 20, r: 6 } },
-  { region: "upper-back", label: "Upper back", anchor: [110, 140], shape: { kind: "path", d: "M72 90 L148 90 L150 150 L70 150 Z" } },
-  { region: "lower-back", label: "Lower back", anchor: [110, 200], shape: { kind: "path", d: "M70 150 L150 150 Q150 215 138 244 L82 244 Q70 215 70 150 Z" } },
-  { region: "pelvis", label: "Glutes / pelvis", anchor: [110, 270], shape: { kind: "path", d: "M80 246 L140 246 L136 294 L84 294 Z" } },
+  { region: "head", label: "Head", anchor: [110, 44], shape: { kind: "ellipse", cx: 110, cy: 44, rx: 23, ry: 27 } },
+  { region: "neck", label: "Neck", anchor: [110, 76], shape: { kind: "rect", x: 100, y: 64, w: 20, h: 18, r: 9 } },
+  { region: "upper-back", label: "Upper back", anchor: [110, 122], shape: { kind: "path", d: "M74 92 C74 86 80 83 88 85 L132 85 C140 83 146 86 146 92 L147 162 L73 162 Z" } },
+  { region: "lower-back", label: "Lower back", anchor: [110, 205], shape: { kind: "path", d: "M73 162 L147 162 C148 200 140 234 126 244 L94 244 C80 234 72 200 73 162 Z" } },
+  { region: "pelvis", label: "Glutes / pelvis", anchor: [110, 270], shape: { kind: "path", d: "M84 244 L136 244 L132 288 C131 296 125 300 118 300 L102 300 C95 300 89 296 88 288 Z" } },
 ];
 
-/* Side parts (drawn as-is for LEFT, mirrored for RIGHT). */
+/* Side parts (drawn as-is for LEFT, mirrored for RIGHT). Capsule limbs. */
 const FRONT_SIDE: Part[] = [
-  { region: "shoulder", label: "Shoulder", anchor: [66, 96], shape: { kind: "ellipse", cx: 66, cy: 96, rx: 16, ry: 13 } },
-  { region: "upper-arm", label: "Upper arm", anchor: [55, 140], shape: { kind: "path", d: "M50 100 L66 104 L60 170 L44 166 Z" } },
-  { region: "elbow", label: "Elbow", anchor: [52, 176], shape: { kind: "ellipse", cx: 52, cy: 176, rx: 10, ry: 9 } },
-  { region: "forearm", label: "Forearm", anchor: [47, 210], shape: { kind: "path", d: "M44 184 L60 182 L54 236 L39 232 Z" } },
-  { region: "wrist", label: "Wrist", anchor: [47, 246], shape: { kind: "ellipse", cx: 47, cy: 246, rx: 8, ry: 7 } },
-  { region: "hand", label: "Hand", anchor: [46, 266], shape: { kind: "ellipse", cx: 46, cy: 266, rx: 10, ry: 14 } },
-  { region: "thigh", label: "Thigh", anchor: [95, 330], shape: { kind: "path", d: "M86 294 L108 294 L106 372 L82 368 Z" } },
-  { region: "knee", label: "Knee", anchor: [95, 388], shape: { kind: "ellipse", cx: 95, cy: 388, rx: 14, ry: 13 } },
-  { region: "leg", label: "Lower leg", anchor: [93, 430], shape: { kind: "path", d: "M85 400 L104 400 L100 464 L84 462 Z" } },
-  { region: "ankle", label: "Ankle", anchor: [92, 474], shape: { kind: "ellipse", cx: 92, cy: 474, rx: 8, ry: 8 } },
-  { region: "foot", label: "Foot", anchor: [90, 496], shape: { kind: "path", d: "M82 484 L102 484 L104 506 L78 506 Z" } },
+  { region: "shoulder", label: "Shoulder", anchor: [68, 98], shape: { kind: "ellipse", cx: 68, cy: 98, rx: 16, ry: 13 } },
+  { region: "upper-arm", label: "Upper arm", anchor: [56, 134], shape: { kind: "rect", x: 48, y: 102, w: 17, h: 64, r: 8.5 } },
+  { region: "elbow", label: "Elbow", anchor: [55, 170], shape: { kind: "ellipse", cx: 55, cy: 170, rx: 9, ry: 9 } },
+  { region: "forearm", label: "Forearm", anchor: [51, 204], shape: { kind: "rect", x: 44, y: 176, w: 15, h: 56, r: 7.5 } },
+  { region: "wrist", label: "Wrist", anchor: [50, 236], shape: { kind: "ellipse", cx: 50, cy: 236, rx: 7, ry: 7 } },
+  { region: "hand", label: "Hand", anchor: [48, 256], shape: { kind: "ellipse", cx: 48, cy: 256, rx: 10, ry: 13 } },
+  { region: "thigh", label: "Thigh", anchor: [95, 332], shape: { kind: "rect", x: 84, y: 292, w: 22, h: 80, r: 11 } },
+  { region: "knee", label: "Knee", anchor: [95, 384], shape: { kind: "ellipse", cx: 95, cy: 384, rx: 13, ry: 12 } },
+  { region: "leg", label: "Lower leg", anchor: [94, 430], shape: { kind: "rect", x: 85, y: 398, w: 18, h: 64, r: 9 } },
+  { region: "ankle", label: "Ankle", anchor: [92, 470], shape: { kind: "ellipse", cx: 92, cy: 470, rx: 8, ry: 8 } },
+  { region: "foot", label: "Foot", anchor: [90, 492], shape: { kind: "ellipse", cx: 90, cy: 492, rx: 12, ry: 9 } },
 ];
 
 const BACK_SIDE: Part[] = FRONT_SIDE.map((p) =>
-  p.region === "elbow"
-    ? { ...p, label: "Elbow" }
-    : p.region === "knee"
+  p.region === "knee"
     ? { ...p, label: "Back of knee" }
     : p.region === "leg"
     ? { ...p, label: "Calf" }
@@ -127,6 +125,8 @@ export interface BodySilhouetteProps {
   /** Highlight these regions (e.g. the selected structure's region). */
   highlightRegion?: BodyRegion | null;
   highlightSide?: BodySide | null;
+  /** Highlight several regions at once (e.g. a patient's affected areas). */
+  highlightRegions?: BodyRegion[];
   /** Saved/placed marks to overlay. */
   marks?: BodyMark[];
   /** When set, the chart is interactive and clicks call onPick. */
@@ -139,6 +139,7 @@ export function BodySilhouette({
   view,
   highlightRegion,
   highlightSide,
+  highlightRegions,
   marks = [],
   interactive = false,
   onPick,
@@ -146,16 +147,19 @@ export function BodySilhouette({
 }: BodySilhouetteProps) {
   const central = view === "front" ? FRONT_CENTRAL : BACK_CENTRAL;
   const side = view === "front" ? FRONT_SIDE : BACK_SIDE;
+  const multi = highlightRegions && highlightRegions.length ? new Set(highlightRegions) : null;
 
   const isHot = (region: BodyRegion, s: BodySide) =>
-    highlightRegion === region && (!highlightSide || highlightSide === "central" || highlightSide === s);
+    (multi?.has(region) ?? false) ||
+    (highlightRegion === region &&
+      (!highlightSide || highlightSide === "central" || highlightSide === s));
 
   const partClass = (region: BodyRegion, s: BodySide) =>
     cn(
       "transition-colors duration-200",
       isHot(region, s)
-        ? "fill-[hsl(var(--primary))]"
-        : "fill-[hsl(var(--muted))] hover:fill-[hsl(var(--accent))]",
+        ? "fill-[hsl(var(--info)/0.9)]"
+        : "fill-transparent hover:fill-[hsl(var(--info)/0.18)]",
       interactive && "cursor-pointer"
     );
 
@@ -171,8 +175,15 @@ export function BodySilhouette({
       role="img"
       aria-label={`${view} body chart`}
     >
-      {/* soft base outline */}
-      <g className="fill-[hsl(var(--secondary))]" opacity={0.5}>
+      <defs>
+        <linearGradient id={`bf-${view}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="hsl(var(--muted))" />
+          <stop offset="1" stopColor="hsl(var(--secondary))" />
+        </linearGradient>
+      </defs>
+
+      {/* smooth body fill (no seams) */}
+      <g fill={`url(#bf-${view})`}>
         {central.map((p, i) => (
           <ShapeEl key={`b-c-${i}`} shape={p.shape} />
         ))}
@@ -186,8 +197,8 @@ export function BodySilhouette({
         </g>
       </g>
 
-      {/* interactive / highlightable regions */}
-      <g stroke="hsl(var(--background))" strokeWidth={1}>
+      {/* interactive / highlightable regions (transparent until hover/selected) */}
+      <g>
         {central.map((p, i) => (
           <ShapeEl
             key={`c-${i}`}

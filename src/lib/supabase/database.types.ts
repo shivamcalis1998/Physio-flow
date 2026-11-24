@@ -396,6 +396,9 @@ export interface BodyMapPoint {
   note: string | null;
   pos_x: number | null;
   pos_y: number | null;
+  structure_id: string | null;
+  structure_name: string | null;
+  condition: string | null;
   created_at: string;
 }
 

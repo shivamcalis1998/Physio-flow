@@ -78,42 +78,61 @@ function guessRegion(name: string): BodyRegion | null {
   return null;
 }
 
+export type StructureSide = "left" | "right" | "central";
+
 export interface ResolvedStructure {
   id: string;
   name: string;
   kind: StructureKind;
   region: BodyRegion | null;
+  side: StructureSide;
   curated: boolean;
+  /** Curated structure id for rich data (origin/insertion/…), when matched. */
+  curatedId?: string;
+}
+
+/** Which side of the body a mesh is on (from a trailing l/r/left/right token). */
+export function meshSide(rawName: string): StructureSide {
+  // Strip a trailing clone index (".001" / "_001" / ".1"), then look for a
+  // side token after any separator (., _ or space) — robust to three.js name
+  // sanitisation which turns ".l" into "_l"/"l".
+  const n = rawName.toLowerCase().replace(/[._]\d+$/, "").trim();
+  const m = n.match(/[._\s](l|r|lt|rt|left|right)$/);
+  if (m) return m[1] === "l" || m[1] === "lt" || m[1] === "left" ? "left" : "right";
+  return "central";
 }
 
 /**
- * Resolve ANY mesh name to a structure descriptor — using the curated dataset
- * when it matches (rich data), otherwise deriving one from the mesh name so
- * every part in the atlas is selectable. `.l`/`.r` meshes collapse to one id.
+ * Resolve ANY mesh name to a structure descriptor. The id is PER-MESH AND
+ * PER-SIDE (left and right are distinct) so selecting the left muscle never
+ * highlights the right. When the mesh also matches a curated structure, we
+ * link it via `curatedId` for rich data + a better region.
  */
 export function resolveStructure(
   rawName: string,
   layer: AnatomyLayer
 ): ResolvedStructure {
+  const base = meshBaseName(rawName);
+  const side = meshSide(rawName);
+  const suffix = side === "left" ? ":l" : side === "right" ? ":r" : "";
+  const id = "m:" + base.toLowerCase() + suffix;
+  const clean = titleCase(base.replace(/\s+(muscle|bone)$/i, ""));
+  const name = clean + (side === "left" ? " (L)" : side === "right" ? " (R)" : "");
   const curated = structureForMeshName(rawName);
   if (curated) {
     return {
-      id: curated.id,
-      name: curated.name,
+      id,
+      name,
       kind: curated.kind,
       region: curated.region,
+      side,
       curated: true,
+      curatedId: curated.id,
     };
   }
-  const base = meshBaseName(rawName);
-  const kind: StructureKind = layer === "skeleton" ? "bone" : "muscle";
-  return {
-    id: "m:" + base.toLowerCase(),
-    name: titleCase(base),
-    kind,
-    region: guessRegion(base),
-    curated: false,
-  };
+  const kind: StructureKind =
+    layer === "skeleton" ? "bone" : layer === "joints" ? "joint" : "muscle";
+  return { id, name, kind, region: guessRegion(base), side, curated: false };
 }
 
 /** Resolve a GLB mesh name to a dataset structure, or null if unmapped. */

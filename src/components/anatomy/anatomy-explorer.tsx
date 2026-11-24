@@ -1,7 +1,8 @@
 "use client";
 
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
+import { toast } from "sonner";
 import {
   Search,
   X,
@@ -16,6 +17,9 @@ import {
   Eye,
   EyeOff,
   ChevronLeft,
+  MapPin,
+  Plus,
+  Save,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -24,14 +28,20 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { BodySilhouette } from "./body-silhouette";
-import { StructureDetail, BasicStructureDetail } from "./structure-detail";
+import {
+  StructureDetail,
+  BasicStructureDetail,
+  type AnatomyPatientContext,
+} from "./structure-detail";
 import {
   REGIONS,
+  REGION_LABEL,
   STRUCTURES,
   STRUCTURE_BY_ID,
   structuresInRegion,
 } from "@/lib/anatomy/data";
 import type { ResolvedStructure } from "@/lib/anatomy/match";
+import { saveAffectedStructures } from "@/lib/actions/body-maps";
 import type {
   AnatomyLayer,
   BodyRegion,
@@ -47,7 +57,9 @@ const INITIAL_RESOLVED: ResolvedStructure[] = STRUCTURES.map((s) => ({
   name: s.name,
   kind: s.kind,
   region: s.region,
+  side: "central",
   curated: true,
+  curatedId: s.id,
 }));
 
 /** Memoised structure list — doesn't re-render on hover/camera changes. */
@@ -129,10 +141,17 @@ const KIND_FILTERS: { id: StructureKind; label: string; icon: typeof Bone }[] = 
 const LAYER_ROWS: { id: AnatomyLayer; label: string }[] = [
   { id: "muscles", label: "Muscular system" },
   { id: "skeleton", label: "Skeletal system" },
+  { id: "joints", label: "Joints & ligaments" },
   { id: "skin", label: "Skin / surface" },
 ];
 
 const VIEWS: CameraView[] = ["front", "back", "left", "right"];
+
+const KIND_COLOR: Record<StructureKind, string> = {
+  muscle: "#f59e0b",
+  bone: "#1d4ed8",
+  joint: "#9333ea",
+};
 
 function presetToLayers(p: LayerPreset): {
   layers: Record<AnatomyLayer, boolean>;
@@ -142,7 +161,7 @@ function presetToLayers(p: LayerPreset): {
     muscles: false,
     skeleton: false,
     skin: false,
-    joints: true,
+    joints: false,
   };
   switch (p) {
     case "muscles":
@@ -158,12 +177,19 @@ function presetToLayers(p: LayerPreset): {
   }
 }
 
+export interface ExplorerPatient extends AnatomyPatientContext {
+  diagnosis?: string | null;
+  regions: BodyRegion[];
+}
+
 export function AnatomyExplorer({
   library,
   initialRegion,
+  patient,
 }: {
   library: Exercise[];
   initialRegion?: BodyRegion | null;
+  patient?: ExplorerPatient | null;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(
     initialRegion ? structuresInRegion(initialRegion)[0]?.id ?? null : null
@@ -180,7 +206,9 @@ export function AnatomyExplorer({
   const [showConnective, setShowConnective] = useState(false);
   const [query, setQuery] = useState("");
   const [kinds, setKinds] = useState<StructureKind[]>([]);
-  const [regions, setRegions] = useState<BodyRegion[]>(initialRegion ? [initialRegion] : []);
+  const [regions, setRegions] = useState<BodyRegion[]>(
+    patient?.regions?.length ? patient.regions : initialRegion ? [initialRegion] : []
+  );
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [focusToken, setFocusToken] = useState(0);
   const [counts, setCounts] = useState<Record<AnatomyLayer, number> | null>(null);
@@ -192,8 +220,8 @@ export function AnatomyExplorer({
     () => new Map(resolved.map((s) => [s.id, s])),
     [resolved]
   );
-  const curated = selectedId ? STRUCTURE_BY_ID[selectedId] ?? null : null;
   const selected = selectedId ? resolvedById.get(selectedId) ?? null : null;
+  const curated = selected?.curatedId ? STRUCTURE_BY_ID[selected.curatedId] ?? null : null;
 
   const applyPreset = useCallback((p: LayerPreset) => {
     setPreset(p);
@@ -273,6 +301,45 @@ export function AnatomyExplorer({
     setQuery("");
   };
 
+  // Patient "condition" — structures picked on the 3D model, saved to the body map.
+  const [pinned, setPinned] = useState<{ id: string; name: string; region: BodyRegion }[]>([]);
+  const [savingPin, startPinSave] = useTransition();
+
+  const pinSelected = () => {
+    if (!patient || !selectedId || !selected) return;
+    if (!selected.region) {
+      toast.error("This structure has no mapped body region.");
+      return;
+    }
+    setPinned((prev) =>
+      prev.some((p) => p.id === selectedId)
+        ? prev
+        : [...prev, { id: selectedId, name: selected.name, region: selected.region as BodyRegion }]
+    );
+  };
+
+  const savePinned = () => {
+    if (!patient || pinned.length === 0) return;
+    startPinSave(async () => {
+      const res = await saveAffectedStructures(patient.id, {
+        items: pinned.map((p) => ({
+          structure_id: p.id,
+          structure_name: p.name,
+          region: p.region,
+          side: "central" as const,
+        })),
+      });
+      if (res.ok) {
+        toast.success(
+          `Saved ${pinned.length} structure${pinned.length > 1 ? "s" : ""} to ${patient.name.split(" ")[0]}'s body map.`
+        );
+        setPinned([]);
+      } else {
+        toast.error(res.error ?? "Could not save.");
+      }
+    });
+  };
+
   const fallbackNode = (
     <div className="flex h-full items-center justify-center p-4">
       <BodySilhouette
@@ -286,7 +353,29 @@ export function AnatomyExplorer({
   );
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[18rem_1fr_21rem]">
+    <div className="space-y-4">
+      {patient ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5">
+          <p className="text-sm">
+            <span className="font-medium">Treating {patient.name}</span>
+            {patient.diagnosis ? (
+              <span className="text-muted-foreground"> · {patient.diagnosis}</span>
+            ) : null}
+            <span className="text-muted-foreground">
+              {" "}— affected regions highlighted. Select a structure to add exercises to
+              their program.
+            </span>
+          </p>
+          <a
+            href={`/admin/patients/${patient.id}`}
+            className="shrink-0 text-xs font-medium text-primary hover:underline"
+          >
+            Open profile →
+          </a>
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 lg:grid-cols-[18rem_1fr_21rem]">
       {/* ===================== LEFT PANEL ===================== */}
       <Card className="flex min-w-0 flex-col gap-4 p-4">
         {/* Search (always available, top) */}
@@ -476,9 +565,23 @@ export function AnatomyExplorer({
             xray={xray}
             isolateStructureId={isolate ? selectedId : null}
             selectedStructureId={selectedId}
-            highlightStructureIds={regionHighlightIds}
+            highlightStructureIds={[...regionHighlightIds, ...pinned.map((p) => p.id)]}
             focusStructureId={selectedId}
             focusToken={focusToken}
+            annotations={
+              selected && selectedId
+                ? [
+                    {
+                      id: selectedId,
+                      title: selected.name,
+                      subtitle: `${selected.kind[0].toUpperCase()}${selected.kind.slice(1)}${
+                        selected.region ? ` · ${REGION_LABEL[selected.region]}` : ""
+                      }`,
+                      color: KIND_COLOR[selected.kind],
+                    },
+                  ]
+                : []
+            }
             onSelect={(id) => selectStructure(id, false)}
             onHover={setHoveredId}
             onLoaded={({ counts, names, structures }) => {
@@ -501,6 +604,49 @@ export function AnatomyExplorer({
 
       {/* ===================== RIGHT PANEL ===================== */}
       <div className="flex min-w-0 flex-col gap-4">
+        {/* Patient condition builder */}
+        {patient ? (
+          <Card className="border-primary/30 p-4">
+            <p className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+              <MapPin className="h-4 w-4 text-primary" /> {patient.name.split(" ")[0]}&apos;s condition
+            </p>
+            {selectedId && selected ? (
+              <Button size="sm" variant="outline" className="mb-2 w-full" onClick={pinSelected}>
+                <Plus className="h-3.5 w-3.5" /> Add “{selected.name}”
+              </Button>
+            ) : (
+              <p className="mb-2 text-xs text-muted-foreground">
+                Click a muscle or bone on the 3D model, then add it to build the assessment.
+              </p>
+            )}
+            {pinned.length ? (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {pinned.map((p) => (
+                    <span
+                      key={p.id}
+                      className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary"
+                    >
+                      {p.name}
+                      <button
+                        type="button"
+                        onClick={() => setPinned((prev) => prev.filter((x) => x.id !== p.id))}
+                        aria-label={`Remove ${p.name}`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <Button size="sm" className="mt-2 w-full" onClick={savePinned} disabled={savingPin}>
+                  <Save className="h-3.5 w-3.5" />
+                  {savingPin ? "Saving…" : `Save ${pinned.length} to body map`}
+                </Button>
+              </>
+            ) : null}
+          </Card>
+        ) : null}
+
         {/* Layers */}
         <Card className="p-4">
           <p className="mb-2 flex items-center gap-1.5 text-sm font-medium">
@@ -574,9 +720,9 @@ export function AnatomyExplorer({
         {/* Selected structure */}
         <Card className="flex min-h-[20rem] flex-1 flex-col p-4">
           {selectedId && curated ? (
-            <StructureDetail structure={curated} library={library} />
+            <StructureDetail structure={curated} library={library} patient={patient} />
           ) : selectedId && selected ? (
-            <BasicStructureDetail resolved={selected} library={library} />
+            <BasicStructureDetail resolved={selected} library={library} patient={patient} />
           ) : (
             <div className="flex h-full flex-col items-center justify-center text-center text-muted-foreground">
               <PersonStanding className="mb-2 h-10 w-10 opacity-40" />
@@ -588,6 +734,7 @@ export function AnatomyExplorer({
             </div>
           )}
         </Card>
+      </div>
       </div>
     </div>
   );

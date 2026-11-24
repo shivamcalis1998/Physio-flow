@@ -14,7 +14,7 @@
  * `fallback` (the 2D chart) — no 404, no crash.
  */
 
-import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, Html, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
@@ -31,15 +31,23 @@ export interface AnatomyModelDef {
   layer: AnatomyLayer;
 }
 
-/** Default atlas: skeleton + muscles (from nqwrc/3d-anatomy, CC BY-SA). */
+/** Default atlas: skeleton + muscles + joints (from nqwrc/3d-anatomy, CC BY-SA). */
 export const DEFAULT_MODELS: AnatomyModelDef[] = [
   { url: process.env.NEXT_PUBLIC_ANATOMY_SKELETON_URL ?? "/anatomy/skeletal.glb", layer: "skeleton" },
   { url: process.env.NEXT_PUBLIC_ANATOMY_MUSCLES_URL ?? "/anatomy/muscular.glb", layer: "muscles" },
+  { url: process.env.NEXT_PUBLIC_ANATOMY_JOINTS_URL ?? "/anatomy/joints.glb", layer: "joints" },
 ];
 
-const HIGHLIGHT = new THREE.Color("#4e6b3b");
-const REGIONHL = new THREE.Color("#c98a3a"); // warm amber for region grouping
-const HOVER = new THREE.Color("#9bb87e");
+// Per-layer highlight colours — distinct per structure type so muscle / bone /
+// joint are tellable apart (and each contrasts with its own surface). These
+// are also colour-vision-deficiency friendly (amber vs blue vs purple).
+const LAYER_COLOR: Record<AnatomyLayer, THREE.Color> = {
+  muscles: new THREE.Color("#f59e0b"), // amber — reads on red muscle
+  skeleton: new THREE.Color("#1d4ed8"), // blue — reads on white bone
+  joints: new THREE.Color("#9333ea"), // purple — ligaments/capsules
+  skin: new THREE.Color("#1d4ed8"),
+};
+const HOVER = new THREE.Color("#38bdf8"); // light cyan — hover
 const BLACK = new THREE.Color("#000000");
 
 /**
@@ -96,6 +104,7 @@ function SystemModel({
   onLoaded,
 }: SystemProps) {
   const { scene } = useGLTF(def.url, DRACO_PATH);
+  const hlColor = LAYER_COLOR[def.layer] ?? LAYER_COLOR.skeleton;
 
   const { root, meshes } = useMemo(() => {
     const root = scene.clone(true);
@@ -105,12 +114,16 @@ function SystemModel({
     root.traverse((obj: THREE.Object3D) => {
       const mesh = obj as THREE.Mesh;
       if (!(mesh as THREE.Mesh).isMesh) return;
-      names.push(mesh.name);
+      // IMPORTANT: three.js sanitises mesh.name (strips the ".l"/".r" dots), so
+      // use the ORIGINAL name kept in userData.name for correct side detection.
+      const rawName =
+        (mesh.userData?.name as string) || (mesh.parent?.userData?.name as string) || mesh.name;
+      names.push(rawName);
       // Resolve EVERY mesh to a structure (curated or derived) so all parts
       // are selectable + focusable.
-      const resolved = resolveStructure(mesh.name, def.layer);
+      const resolved = resolveStructure(rawName, def.layer);
       const structureId = resolved.id;
-      const connective = def.layer === "muscles" && isConnective(mesh.name);
+      const connective = def.layer === "muscles" && isConnective(rawName);
       const src = mesh.material as THREE.Material | THREE.Material[];
       const mat = (Array.isArray(src) ? src[0] : src).clone();
       mesh.material = mat;
@@ -154,10 +167,10 @@ function SystemModel({
       m.mesh.visible = visible;
 
       if (selected) {
-        setEmissive(m.mesh, HIGHLIGHT, 0.9);
+        setEmissive(m.mesh, hlColor, 1.3);
         m.mesh.userData.hl = "sel";
       } else if (inRegion) {
-        setEmissive(m.mesh, REGIONHL, 0.55);
+        setEmissive(m.mesh, hlColor, 0.95);
         m.mesh.userData.hl = "region";
       } else {
         setEmissive(m.mesh, BLACK, 0);
@@ -174,7 +187,7 @@ function SystemModel({
         mat.depthWrite = true;
       }
     }
-  }, [meshes, layerVisible, showConnective, xray, isolateStructureId, selectedStructureId, highlightKey]);
+  }, [meshes, layerVisible, showConnective, xray, isolateStructureId, selectedStructureId, highlightKey, hlColor]);
 
   return (
     <primitive
@@ -192,15 +205,15 @@ function SystemModel({
         const obj = e.object as THREE.Mesh;
         const id = obj?.userData?.structureId ?? null;
         // Only hover-highlight meshes that aren't already selected/region-lit.
-        if (id && obj.userData?.hl === "none") setEmissive(obj, HOVER, 0.45);
+        if (id && obj.userData?.hl === "none") setEmissive(obj, HOVER, 0.65);
         onHover(id);
       }}
       onPointerOut={(e: any) => {
         const obj = e.object as THREE.Mesh;
         if (obj) {
           const hl = obj.userData?.hl;
-          if (hl === "sel") setEmissive(obj, HIGHLIGHT, 0.9);
-          else if (hl === "region") setEmissive(obj, REGIONHL, 0.55);
+          if (hl === "sel") setEmissive(obj, hlColor, 1.3);
+          else if (hl === "region") setEmissive(obj, hlColor, 0.95);
           else setEmissive(obj, BLACK, 0);
         }
         onHover(null);
@@ -322,6 +335,206 @@ function ControlsTick({ controls }: { controls: React.MutableRefObject<any> }) {
   return null;
 }
 
+export interface AnnotationData {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  color?: string;
+}
+
+export interface ProjectedAnnotation extends AnnotationData {
+  x: number; // structure screen x (px)
+  y: number; // structure screen y (px)
+}
+
+export interface ProjectState {
+  items: ProjectedAnnotation[];
+  width: number;
+  height: number;
+}
+
+/**
+ * Projects each annotation's structure centre to 2D screen coordinates and
+ * reports them (on camera change) so an HTML overlay can lay the labels out in
+ * tidy left/right columns with leader lines — instead of boxes overlapping on
+ * the body.
+ */
+function Projector({
+  annotations,
+  controls,
+  resetToken,
+  onProject,
+}: {
+  annotations: AnnotationData[];
+  controls: React.MutableRefObject<any>;
+  resetToken: number;
+  onProject: (s: ProjectState) => void;
+}) {
+  const { camera, size, scene } = useThree();
+
+  const project = useCallback(() => {
+    if (annotations.length === 0) {
+      onProject({ items: [], width: size.width, height: size.height });
+      return;
+    }
+    // Build each structure's bounds from the LIVE scene (only mounted meshes),
+    // so duplicate/stale clones (e.g. React StrictMode double-render) can't skew
+    // the anchor position.
+    const want = new Set(annotations.map((a) => a.id));
+    const boxes = new Map<string, THREE.Box3>();
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!(m as THREE.Mesh).isMesh) return;
+      const sid = m.userData?.structureId as string | undefined;
+      if (!sid || !want.has(sid)) return;
+      m.updateWorldMatrix(true, false);
+      let b = boxes.get(sid);
+      if (!b) {
+        b = new THREE.Box3();
+        boxes.set(sid, b);
+      }
+      b.expandByObject(m);
+    });
+    const items: ProjectedAnnotation[] = [];
+    for (const a of annotations) {
+      const b = boxes.get(a.id);
+      if (!b || b.isEmpty()) continue;
+      const v = b.getCenter(new THREE.Vector3()).project(camera);
+      if (v.z > 1) continue; // behind camera
+      items.push({
+        ...a,
+        x: (v.x * 0.5 + 0.5) * size.width,
+        y: (-v.y * 0.5 + 0.5) * size.height,
+      });
+    }
+    onProject({ items, width: size.width, height: size.height });
+  }, [annotations, camera, size, scene, onProject]);
+
+  useEffect(() => {
+    project();
+    // Re-project after the model/fit settles (async load) and on camera change.
+    const timers = [setTimeout(project, 300), setTimeout(project, 900), setTimeout(project, 2000)];
+    const c = controls.current;
+    c?.addEventListener("change", project);
+    return () => {
+      timers.forEach(clearTimeout);
+      c?.removeEventListener("change", project);
+    };
+  }, [project, controls, resetToken]);
+
+  return null;
+}
+
+/** HTML overlay: lays the callout boxes into left/right columns with leaders. */
+export function AnnotationOverlay({ state }: { state: ProjectState }) {
+  const { items, width, height } = state;
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  // Clicking anywhere outside an expanded callout collapses it.
+  useEffect(() => {
+    if (!expandedId) return;
+    const close = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!t || !t.closest("[data-callout]")) setExpandedId(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [expandedId]);
+
+  if (!items.length || !width) return null;
+
+  // Responsive: on small screens use compact, title-only boxes so the model
+  // stays usable; on larger screens show the full box with condition + pain.
+  const compact = width < 560;
+  const BOX_W = compact ? Math.max(72, Math.round(width * 0.26)) : 150;
+  const EST_H = compact ? 24 : 44;
+  const GAP = 6;
+  const TOP = compact ? 44 : 52; // start below the floating toolbar
+
+  const place = (col: ProjectedAnnotation[], side: "left" | "right") => {
+    const sorted = [...col].sort((a, b) => a.y - b.y);
+    let lastBottom = TOP;
+    return sorted.map((it) => {
+      let boxY = Math.max(it.y - EST_H / 2, lastBottom);
+      boxY = Math.min(boxY, Math.max(TOP, height - EST_H - TOP));
+      if (boxY < lastBottom) boxY = lastBottom;
+      lastBottom = boxY + EST_H + GAP;
+      const boxX = side === "left" ? 6 : width - BOX_W - 6;
+      const innerX = side === "left" ? boxX + BOX_W : boxX;
+      return { it, boxX, boxY, innerX };
+    });
+  };
+
+  const placed = [
+    ...place(items.filter((i) => i.x < width / 2), "left"),
+    ...place(items.filter((i) => i.x >= width / 2), "right"),
+  ];
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+      <svg className="absolute inset-0 h-full w-full">
+        {placed.map(({ it, innerX, boxY }) => (
+          <g key={it.id}>
+            <line
+              x1={innerX}
+              y1={boxY + EST_H / 2}
+              x2={it.x}
+              y2={it.y}
+              stroke={it.color ?? "#1d4ed8"}
+              strokeWidth={1.5}
+              opacity={0.85}
+            />
+            <circle cx={it.x} cy={it.y} r={4} fill={it.color ?? "#1d4ed8"} />
+          </g>
+        ))}
+      </svg>
+      {placed.map(({ it, boxX, boxY }) => {
+        const isExp = expandedId === it.id;
+        const showSub = isExp || !compact;
+        const side = boxX < width / 2 ? "left" : "right";
+        const EXP_W = Math.min(230, Math.max(170, width - 16));
+        const bw = isExp ? EXP_W : BOX_W;
+        const bx = isExp ? (side === "left" ? 8 : width - EXP_W - 8) : boxX;
+        return (
+          <div
+            key={it.id}
+            data-callout
+            onClick={() => setExpandedId(isExp ? null : it.id)}
+            style={{
+              position: "absolute",
+              left: bx,
+              top: boxY,
+              width: bw,
+              zIndex: isExp ? 40 : 1,
+              borderColor: isExp ? it.color ?? "#1d4ed8" : undefined,
+            }}
+            className={`pointer-events-auto cursor-pointer rounded-lg border bg-card/95 shadow-soft-lg backdrop-blur ${
+              isExp ? "px-3 py-2" : compact ? "px-1.5 py-0.5" : "px-2.5 py-1"
+            } ${isExp ? "" : "border-border"}`}
+          >
+            <p
+              className={`font-semibold leading-tight text-foreground ${
+                isExp ? "whitespace-normal text-[13px]" : "truncate " + (compact ? "text-[10px]" : "text-[12px]")
+              }`}
+            >
+              {it.title}
+            </p>
+            {showSub && it.subtitle ? (
+              <p
+                className={`leading-snug text-muted-foreground ${
+                  isExp ? "mt-1 whitespace-normal text-xs" : "truncate text-[10px]"
+                }`}
+              >
+                {it.subtitle}
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function hasWebGL(): boolean {
   try {
     const c = document.createElement("canvas");
@@ -343,6 +556,8 @@ export interface AnatomyCanvasProps {
   highlightStructureIds?: string[];
   focusStructureId?: string | null;
   focusToken?: number;
+  /** Callout boxes shown on structures (name + condition + pain). */
+  annotations?: AnnotationData[];
   onSelect: (id: string | null) => void;
   onHover?: (id: string | null) => void;
   onLoaded: (info: {
@@ -383,6 +598,7 @@ export function AnatomyCanvas({
   highlightStructureIds,
   focusStructureId,
   focusToken = 0,
+  annotations,
   onSelect,
   onHover,
   onLoaded,
@@ -391,6 +607,7 @@ export function AnatomyCanvas({
 }: AnatomyCanvasProps) {
   const controls = useRef<any>(null);
   const registry = useRef<Registry>(new Map());
+  const [projected, setProjected] = useState<ProjectState>({ items: [], width: 0, height: 0 });
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const highlightKey = (highlightStructureIds ?? []).join("|");
   const highlightSet = useMemo(
@@ -460,6 +677,7 @@ export function AnatomyCanvas({
 
   return (
     <CanvasErrorBoundary onError={onError} fallback={fallback}>
+      <div className="relative h-full w-full">
       <Canvas
         camera={{ position: [0, 0, 3.4], fov: 45, near: 0.01, far: 100 }}
         dpr={[1, 1.75]}
@@ -522,7 +740,15 @@ export function AnatomyCanvas({
           panSpeed={1.0}
         />
         <ControlsTick controls={controls} />
+        <Projector
+          annotations={annotations ?? []}
+          controls={controls}
+          resetToken={resetToken}
+          onProject={setProjected}
+        />
       </Canvas>
+      <AnnotationOverlay state={projected} />
+      </div>
     </CanvasErrorBoundary>
   );
 }
@@ -530,5 +756,4 @@ export function AnatomyCanvas({
 export default AnatomyCanvas;
 
 // Preload the default atlas with the self-hosted decoder.
-useGLTF.preload(DEFAULT_MODELS[0].url, DRACO_PATH);
-useGLTF.preload(DEFAULT_MODELS[1].url, DRACO_PATH);
+for (const m of DEFAULT_MODELS) useGLTF.preload(m.url, DRACO_PATH);
