@@ -373,6 +373,32 @@ export interface PushSubscriptionRow {
   created_at: string;
 }
 
+export type BodyView = "front" | "back";
+export type BodySide = "left" | "right" | "central";
+
+export interface BodyMapAssessment {
+  id: string;
+  patient_id: string;
+  assessment_date: string;
+  summary: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface BodyMapPoint {
+  id: string;
+  assessment_id: string;
+  region: string;
+  side: BodySide;
+  body_view: BodyView;
+  pain_score: number | null;
+  pain_type: string | null;
+  note: string | null;
+  pos_x: number | null;
+  pos_y: number | null;
+  created_at: string;
+}
+
 /** Minimal Database shape consumed by the typed Supabase client. */
 type Row<T> = T;
 type Insert<T> = Partial<T>;
@@ -405,6 +431,8 @@ export type Database = {
       program_days: ReturnType<typeof table<ProgramDay>>;
       practice_settings: ReturnType<typeof table<PracticeSettings>>;
       push_subscriptions: ReturnType<typeof table<PushSubscriptionRow>>;
+      body_map_assessments: ReturnType<typeof table<BodyMapAssessment>>;
+      body_map_points: ReturnType<typeof table<BodyMapPoint>>;
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

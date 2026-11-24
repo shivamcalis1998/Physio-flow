@@ -1,6 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // three.js ships ESM that Next must transpile for the Anatomy Explorer
+  // (react-three-fiber / drei re-export three/examples modules).
+  transpilePackages: ["three"],
   images: {
     remotePatterns: [
       // Supabase Storage public/render URLs. Host is read from the env URL.

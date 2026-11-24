@@ -12,6 +12,7 @@ import {
   FileText,
   CheckCircle2,
   UserPlus,
+  PersonStanding,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/shared/page-header";
@@ -27,6 +28,10 @@ import { AddSessionDialog } from "@/components/admin/session-form";
 import { SessionTimeline } from "@/components/admin/session-timeline";
 import { ProgressPanelLazy } from "@/components/admin/progress-panel-lazy";
 import { ProgramManager, type ProgramExerciseView } from "@/components/admin/program-manager";
+import {
+  PatientBodyMap,
+  type AssessmentWithPoints,
+} from "@/components/anatomy/patient-body-map";
 import { NewAppointmentButton } from "@/components/admin/new-appointment-button";
 import { AppointmentRow } from "@/components/admin/appointment-row";
 import { ShareSummaryButton } from "@/components/admin/share-summary-button";
@@ -84,6 +89,7 @@ export default async function PatientProfilePage({ params }: { params: { id: str
     { data: progress },
     { data: programs },
     { data: library },
+    { data: bodyMapRows },
     { count: completedSessions },
   ] = await Promise.all([
     supabase
@@ -107,6 +113,11 @@ export default async function PatientProfilePage({ params }: { params: { id: str
       .order("created_at", { ascending: false }),
     supabase.from("exercise_library").select("*").order("name"),
     supabase
+      .from("body_map_assessments")
+      .select("*, points:body_map_points(*)")
+      .eq("patient_id", p.id)
+      .order("assessment_date", { ascending: false }),
+    supabase
       .from("treatment_sessions")
       .select("id", { count: "exact", head: true })
       .eq("patient_id", p.id),
@@ -120,6 +131,8 @@ export default async function PatientProfilePage({ params }: { params: { id: str
   const programExercises = latestProgram?.exercises ?? [];
   const programDays = latestProgram?.days ?? [];
   const lib = (library as Exercise[]) ?? [];
+  const bodyMaps = (bodyMapRows as unknown as AssessmentWithPoints[]) ?? [];
+  const affectedRegion = bodyMaps[0]?.points?.[0]?.region ?? null;
   const age = ageFromDob(p.date_of_birth);
 
   const patientOption = [{ id: p.id, full_name: p.full_name }];
@@ -160,6 +173,11 @@ export default async function PatientProfilePage({ params }: { params: { id: str
                 </a>
               </Button>
             ) : null}
+            <Button asChild variant="outline">
+              <Link href={`/admin/anatomy${affectedRegion ? `?region=${affectedRegion}` : ""}`}>
+                <PersonStanding className="h-4 w-4 text-primary" /> Anatomy
+              </Link>
+            </Button>
             <NewAppointmentButton
               patients={patientOption}
               defaultPatientId={p.id}
@@ -217,6 +235,9 @@ export default async function PatientProfilePage({ params }: { params: { id: str
             Program{latestProgram ? ` · Day ${latestProgram.current_day}` : ""}
           </TabsTrigger>
           <TabsTrigger value="progress">Progress</TabsTrigger>
+          <TabsTrigger value="bodymap">
+            Body Map{bodyMaps.length ? ` (${bodyMaps.length})` : ""}
+          </TabsTrigger>
         </TabsList>
 
         {/* Overview */}
@@ -381,6 +402,11 @@ export default async function PatientProfilePage({ params }: { params: { id: str
               <ProgressPanelLazy patientId={p.id} records={progressList} />
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* Body Map */}
+        <TabsContent value="bodymap">
+          <PatientBodyMap patientId={p.id} assessments={bodyMaps} />
         </TabsContent>
       </Tabs>
     </div>

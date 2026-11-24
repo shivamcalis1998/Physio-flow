@@ -1,0 +1,593 @@
+"use client";
+
+import { memo, useCallback, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import {
+  Search,
+  X,
+  RotateCcw,
+  ScanLine,
+  Focus,
+  PersonStanding,
+  Bone,
+  Activity,
+  Layers,
+  Info,
+  Eye,
+  EyeOff,
+} from "lucide-react";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
+import { BodySilhouette } from "./body-silhouette";
+import { StructureDetail, BasicStructureDetail } from "./structure-detail";
+import {
+  REGIONS,
+  STRUCTURES,
+  STRUCTURE_BY_ID,
+  structuresInRegion,
+} from "@/lib/anatomy/data";
+import type { ResolvedStructure } from "@/lib/anatomy/match";
+import type {
+  AnatomyLayer,
+  BodyRegion,
+  CameraView,
+  LayerPreset,
+  StructureKind,
+} from "@/lib/anatomy/types";
+import type { Exercise } from "@/lib/supabase/database.types";
+
+/** Initial list from curated data; replaced by the full atlas once it loads. */
+const INITIAL_RESOLVED: ResolvedStructure[] = STRUCTURES.map((s) => ({
+  id: s.id,
+  name: s.name,
+  kind: s.kind,
+  region: s.region,
+  curated: true,
+}));
+
+/** Memoised structure list — doesn't re-render on hover/camera changes. */
+const StructureList = memo(function StructureList({
+  items,
+  selectedId,
+  onPick,
+}: {
+  items: ResolvedStructure[];
+  selectedId: string | null;
+  onPick: (id: string) => void;
+}) {
+  if (items.length === 0)
+    return <p className="py-4 text-center text-sm text-muted-foreground">No matches.</p>;
+  return (
+    <>
+      {items.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          onClick={() => onPick(s.id)}
+          className={cn(
+            "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors",
+            selectedId === s.id ? "bg-primary/10 text-primary" : "hover:bg-accent"
+          )}
+        >
+          <span className="truncate">{s.name}</span>
+          <Badge variant="outline" className="shrink-0 text-[10px] capitalize">
+            {s.kind}
+          </Badge>
+        </button>
+      ))}
+    </>
+  );
+});
+
+function searchResolved(all: ResolvedStructure[], q: string): ResolvedStructure[] {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return [];
+  const scored: { s: ResolvedStructure; score: number }[] = [];
+  for (const s of all) {
+    const name = s.name.toLowerCase();
+    let score = 0;
+    if (name === needle) score = 100;
+    else if (name.startsWith(needle)) score = 60;
+    else if (name.includes(needle)) score = 30;
+    else if (s.region && s.region.includes(needle)) score = 15;
+    if (score) scored.push({ s, score });
+  }
+  return scored.sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name)).map((x) => x.s);
+}
+
+const AnatomyCanvas = dynamic(
+  () => import("./anatomy-canvas").then((m) => m.AnatomyCanvas),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+        Preparing 3D viewer…
+      </div>
+    ),
+  }
+);
+
+const PRESETS: { id: LayerPreset; label: string }[] = [
+  { id: "muscles", label: "Muscles" },
+  { id: "skeleton", label: "Skeleton" },
+  { id: "muscles-skeleton", label: "Muscles + Skeleton" },
+  { id: "full", label: "Full body" },
+  { id: "xray", label: "X-ray" },
+];
+
+const KIND_FILTERS: { id: StructureKind; label: string; icon: typeof Bone }[] = [
+  { id: "muscle", label: "Muscles", icon: PersonStanding },
+  { id: "bone", label: "Bones", icon: Bone },
+  { id: "joint", label: "Joints", icon: Activity },
+];
+
+const LAYER_ROWS: { id: AnatomyLayer; label: string }[] = [
+  { id: "muscles", label: "Muscular system" },
+  { id: "skeleton", label: "Skeletal system" },
+  { id: "skin", label: "Skin / surface" },
+];
+
+const VIEWS: CameraView[] = ["front", "back", "left", "right"];
+
+function presetToLayers(p: LayerPreset): {
+  layers: Record<AnatomyLayer, boolean>;
+  xray: boolean;
+} {
+  const base: Record<AnatomyLayer, boolean> = {
+    muscles: false,
+    skeleton: false,
+    skin: false,
+    joints: true,
+  };
+  switch (p) {
+    case "muscles":
+      return { layers: { ...base, muscles: true }, xray: false };
+    case "skeleton":
+      return { layers: { ...base, skeleton: true }, xray: false };
+    case "muscles-skeleton":
+      return { layers: { ...base, muscles: true, skeleton: true }, xray: false };
+    case "full":
+      return { layers: { muscles: true, skeleton: true, skin: true, joints: true }, xray: false };
+    case "xray":
+      return { layers: { muscles: true, skeleton: true, skin: false, joints: true }, xray: true };
+  }
+}
+
+export function AnatomyExplorer({
+  library,
+  initialRegion,
+}: {
+  library: Exercise[];
+  initialRegion?: BodyRegion | null;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialRegion ? structuresInRegion(initialRegion)[0]?.id ?? null : null
+  );
+  const [view, setView] = useState<CameraView>(
+    initialRegion && REGIONS.find((r) => r.id === initialRegion)?.side === "back"
+      ? "back"
+      : "front"
+  );
+  const [resetToken, setResetToken] = useState(0);
+  const [preset, setPreset] = useState<LayerPreset>("muscles");
+  const [{ layers, xray }, setLayerState] = useState(() => presetToLayers("muscles"));
+  const [isolate, setIsolate] = useState(false);
+  const [showConnective, setShowConnective] = useState(false);
+  const [query, setQuery] = useState("");
+  const [kinds, setKinds] = useState<StructureKind[]>([]);
+  const [regions, setRegions] = useState<BodyRegion[]>(initialRegion ? [initialRegion] : []);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [focusToken, setFocusToken] = useState(0);
+  const [counts, setCounts] = useState<Record<AnatomyLayer, number> | null>(null);
+  const [partCount, setPartCount] = useState<number | null>(null);
+  const [modelMissing, setModelMissing] = useState(false);
+  const [resolved, setResolved] = useState<ResolvedStructure[]>(INITIAL_RESOLVED);
+
+  const resolvedById = useMemo(
+    () => new Map(resolved.map((s) => [s.id, s])),
+    [resolved]
+  );
+  const curated = selectedId ? STRUCTURE_BY_ID[selectedId] ?? null : null;
+  const selected = selectedId ? resolvedById.get(selectedId) ?? null : null;
+
+  const applyPreset = useCallback((p: LayerPreset) => {
+    setPreset(p);
+    setLayerState(presetToLayers(p));
+  }, []);
+
+  const toggleLayer = useCallback((id: AnatomyLayer) => {
+    setLayerState((s) => ({ ...s, layers: { ...s.layers, [id]: !s.layers[id] } }));
+  }, []);
+
+  const selectStructure = useCallback(
+    (id: string | null, focus = false) => {
+      setSelectedId(id);
+      if (!id) return;
+      const kind = resolvedById.get(id)?.kind ?? STRUCTURE_BY_ID[id]?.kind;
+      // Make sure the right layer is visible so the selection is seen.
+      setLayerState((st) => {
+        const next = { ...st.layers };
+        if (kind === "bone") next.skeleton = true;
+        if (kind === "muscle") next.muscles = true;
+        return { ...st, layers: next };
+      });
+      // Fly the camera to the structure.
+      if (focus) setFocusToken((t) => t + 1);
+    },
+    [resolvedById]
+  );
+
+  const pickFromList = useCallback(
+    (id: string) => selectStructure(id, true),
+    [selectStructure]
+  );
+
+  // Toggle a body region in/out of the multi-selection (filters the list +
+  // highlights it on the model), and orient the camera to its side.
+  const toggleRegion = useCallback((region: BodyRegion) => {
+    setRegions((prev) =>
+      prev.includes(region) ? prev.filter((r) => r !== region) : [...prev, region]
+    );
+    const meta = REGIONS.find((r) => r.id === region);
+    setView(meta?.side === "back" ? "back" : "front");
+    setResetToken((t) => t + 1);
+  }, []);
+
+  // Structures in any selected region (for the model's region highlight).
+  const regionHighlightIds = useMemo(
+    () =>
+      regions.length
+        ? resolved.filter((s) => s.region != null && regions.includes(s.region)).map((s) => s.id)
+        : [],
+    [regions, resolved]
+  );
+
+  const results = useMemo(() => {
+    let r = searchResolved(resolved, query);
+    if (kinds.length) r = r.filter((s) => kinds.includes(s.kind));
+    return r;
+  }, [resolved, query, kinds]);
+
+  const listed = useMemo(() => {
+    if (query) return results.slice(0, 200);
+    let base = kinds.length ? resolved.filter((s) => kinds.includes(s.kind)) : resolved;
+    if (regions.length) base = base.filter((s) => s.region != null && regions.includes(s.region));
+    return base.slice().sort((a, b) => a.name.localeCompare(b.name)).slice(0, 250);
+  }, [query, results, resolved, kinds, regions]);
+
+  const hoveredName = hoveredId ? resolvedById.get(hoveredId)?.name ?? null : null;
+
+  const toggleKind = (k: StructureKind) =>
+    setKinds((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]));
+
+  const fallbackNode = (
+    <div className="flex h-full items-center justify-center p-4">
+      <BodySilhouette
+        view={view === "back" ? "back" : "front"}
+        interactive
+        highlightRegion={selected?.region ?? null}
+        onPick={({ region }) => toggleRegion(region)}
+        className="max-h-[70vh]"
+      />
+    </div>
+  );
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[18rem_1fr_21rem]">
+      {/* ===================== LEFT PANEL ===================== */}
+      <Card className="flex flex-col gap-4 p-4">
+        {/* 1 — Region navigation (multi-select) */}
+        <div>
+          <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Body regions · tap to filter
+          </p>
+          <div className="grid grid-cols-3 gap-1">
+            {REGIONS.map((r) => {
+              const on = regions.includes(r.id);
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => toggleRegion(r.id)}
+                  aria-pressed={on}
+                  className={cn(
+                    "truncate rounded-md border px-2 py-1 text-[11px] transition-colors",
+                    on
+                      ? "border-primary bg-primary/10 font-medium text-primary"
+                      : "border-transparent text-muted-foreground hover:bg-accent"
+                  )}
+                >
+                  {r.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <Separator />
+
+        {/* 2 — Muscles / bones / joints filter + list */}
+        <div className="flex flex-wrap gap-1.5">
+          {KIND_FILTERS.map((k) => {
+            const active = kinds.includes(k.id);
+            return (
+              <button
+                key={k.id}
+                type="button"
+                onClick={() => toggleKind(k.id)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                  active
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:bg-accent"
+                )}
+              >
+                <k.icon className="h-3.5 w-3.5" /> {k.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="min-h-0 flex-1">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              {query
+                ? `Results (${listed.length})`
+                : regions.length
+                ? `${listed.length} in ${regions.length} region${regions.length > 1 ? "s" : ""}`
+                : "Structures"}
+            </p>
+            {regions.length && !query ? (
+              <button
+                type="button"
+                onClick={() => setRegions([])}
+                className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary"
+              >
+                Clear <X className="h-3 w-3" />
+              </button>
+            ) : null}
+          </div>
+          <div className="max-h-56 space-y-0.5 overflow-y-auto pr-1 lg:max-h-72">
+            <StructureList items={listed} selectedId={selectedId} onPick={pickFromList} />
+          </div>
+        </div>
+
+        <Separator />
+
+        {/* 3 — Search */}
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search muscles, bones, joints…"
+            className="pl-9 pr-9"
+            aria-label="Search anatomical structures"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : null}
+        </div>
+      </Card>
+
+      {/* ===================== CENTER: VIEWER ===================== */}
+      <Card className="relative flex min-h-[32rem] flex-col overflow-hidden p-0 lg:min-h-[40rem]">
+        {/* Floating toolbar */}
+        <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-full border border-border bg-card/90 p-1 shadow-soft backdrop-blur">
+            {VIEWS.map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => {
+                  setView(v);
+                  setResetToken((t) => t + 1);
+                }}
+                className={cn(
+                  "rounded-full px-3 py-1 text-xs capitalize transition-colors",
+                  view === v ? "bg-primary text-primary-foreground" : "hover:bg-accent"
+                )}
+              >
+                {v}
+              </button>
+            ))}
+            <span className="mx-0.5 h-5 w-px bg-border" />
+            <button
+              type="button"
+              onClick={() => setResetToken((t) => t + 1)}
+              aria-label="Reset view"
+              className="rounded-full p-1.5 hover:bg-accent"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset(xray ? "muscles-skeleton" : "xray")}
+              aria-label="Toggle X-ray"
+              className={cn(
+                "rounded-full p-1.5 transition-colors",
+                xray ? "bg-primary text-primary-foreground" : "hover:bg-accent"
+              )}
+            >
+              <ScanLine className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsolate((s) => !s);
+                if (selectedId) setFocusToken((t) => t + 1);
+              }}
+              aria-label="Isolate selected"
+              disabled={!selectedId}
+              className={cn(
+                "rounded-full p-1.5 transition-colors disabled:opacity-40",
+                isolate && selectedId ? "bg-primary text-primary-foreground" : "hover:bg-accent"
+              )}
+            >
+              <Focus className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Hover tooltip */}
+        {hoveredName ? (
+          <div className="pointer-events-none absolute bottom-14 left-1/2 z-10 -translate-x-1/2">
+            <div className="rounded-full border border-border bg-card/95 px-3 py-1 text-sm font-medium shadow-soft backdrop-blur">
+              {hoveredName}
+            </div>
+          </div>
+        ) : null}
+        <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex flex-col gap-1">
+          <Badge variant="outline" className="bg-card/80 text-[10px] backdrop-blur">
+            Drag rotate · Scroll zoom · Right-drag / two-finger move
+          </Badge>
+          <Badge variant="outline" className="bg-card/80 text-[10px] backdrop-blur">
+            BodyParts3D / Z-Anatomy · CC BY-SA
+          </Badge>
+        </div>
+
+        {modelMissing ? (
+          <div className="pointer-events-none absolute bottom-3 right-3 z-10 max-w-[15rem]">
+            <Badge variant="outline" className="bg-card/80 text-[10px] leading-snug backdrop-blur">
+              <Info className="mr-1 h-3 w-3 shrink-0" />
+              3D model not installed — 2D chart shown. See public/anatomy/README.md
+            </Badge>
+          </div>
+        ) : null}
+
+        <div className="h-full w-full flex-1">
+          <AnatomyCanvas
+            view={view}
+            resetToken={resetToken}
+            visibleLayers={layers}
+            showConnective={showConnective}
+            xray={xray}
+            isolateStructureId={isolate ? selectedId : null}
+            selectedStructureId={selectedId}
+            highlightStructureIds={regionHighlightIds}
+            focusStructureId={selectedId}
+            focusToken={focusToken}
+            onSelect={(id) => selectStructure(id, false)}
+            onHover={setHoveredId}
+            onLoaded={({ counts, names, structures }) => {
+              setCounts(counts);
+              setPartCount(names.length);
+              if (structures.length) {
+                // Keep curated-only structures (e.g. joints) that have no mesh.
+                const ids = new Set(structures.map((s) => s.id));
+                const merged = [...structures];
+                for (const s of INITIAL_RESOLVED) if (!ids.has(s.id)) merged.push(s);
+                setResolved(merged);
+              }
+              setModelMissing(false);
+            }}
+            onError={() => setModelMissing(true)}
+            fallback={fallbackNode}
+          />
+        </div>
+      </Card>
+
+      {/* ===================== RIGHT PANEL ===================== */}
+      <div className="flex flex-col gap-4">
+        {/* Layers */}
+        <Card className="p-4">
+          <p className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+            <Layers className="h-4 w-4 text-primary" /> Layers & presets
+          </p>
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => applyPreset(p.id)}
+                className={cn(
+                  "rounded-full border px-2.5 py-1 text-xs transition-colors",
+                  preset === p.id
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:bg-accent"
+                )}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <div className="space-y-1">
+            {LAYER_ROWS.map((row) => {
+              const on = layers[row.id];
+              return (
+                <button
+                  key={row.id}
+                  type="button"
+                  onClick={() => toggleLayer(row.id)}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-sm transition-colors hover:bg-accent"
+                >
+                  <span className="flex items-center gap-2">
+                    {on ? (
+                      <Eye className="h-4 w-4 text-primary" />
+                    ) : (
+                      <EyeOff className="h-4 w-4 text-muted-foreground" />
+                    )}
+                    {row.label}
+                  </span>
+                  {counts ? (
+                    <span className="text-xs text-muted-foreground">{counts[row.id] ?? 0}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setShowConnective((s) => !s)}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-sm transition-colors hover:bg-accent"
+            >
+              <span className="flex items-center gap-2">
+                {showConnective ? (
+                  <Eye className="h-4 w-4 text-primary" />
+                ) : (
+                  <EyeOff className="h-4 w-4 text-muted-foreground" />
+                )}
+                Fascia &amp; connective
+              </span>
+              <span className="text-[10px] text-muted-foreground">
+                {showConnective ? "shown" : "hidden"}
+              </span>
+            </button>
+          </div>
+          <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+            Fascia is hidden so individual muscles show. Use <b>X-ray</b> or{" "}
+            <b>Isolate</b> (toolbar) to inspect deeper structures.
+          </p>
+        </Card>
+
+        {/* Selected structure */}
+        <Card className="flex min-h-[20rem] flex-1 flex-col p-4">
+          {selectedId && curated ? (
+            <StructureDetail structure={curated} library={library} />
+          ) : selectedId && selected ? (
+            <BasicStructureDetail resolved={selected} library={library} />
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center text-center text-muted-foreground">
+              <PersonStanding className="mb-2 h-10 w-10 opacity-40" />
+              <p className="text-sm font-medium">Select a structure</p>
+              <p className="mt-1 max-w-[16rem] text-xs">
+                Click a muscle or bone on the model, search, or pick a body region to
+                see its anatomy and related exercises.
+              </p>
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}

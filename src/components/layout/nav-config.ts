@@ -11,6 +11,7 @@ import {
   HeartPulse,
   CalendarCheck,
   Inbox,
+  PersonStanding,
   type LucideIcon,
 } from "lucide-react";
 
@@ -29,6 +30,7 @@ export const adminNav: NavItem[] = [
   { label: "Appointments", href: "/admin/appointments", icon: CalendarDays },
   { label: "Daily Planner", href: "/admin/planner", icon: ClipboardList },
   { label: "Exercise Library", href: "/admin/exercises", icon: Dumbbell },
+  { label: "Anatomy Explorer", href: "/admin/anatomy", icon: PersonStanding },
   { label: "Reminders", href: "/admin/reminders", icon: BellRing },
   { label: "Reports", href: "/admin/reports", icon: FileText },
   { label: "Settings", href: "/admin/settings", icon: Settings },
