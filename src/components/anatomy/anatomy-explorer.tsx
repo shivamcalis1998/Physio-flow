@@ -15,6 +15,7 @@ import {
   Info,
   Eye,
   EyeOff,
+  ChevronLeft,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -264,6 +265,14 @@ export function AnatomyExplorer({
   const toggleKind = (k: StructureKind) =>
     setKinds((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]));
 
+  // Left panel shows ONLY body regions until a region is picked (or a search is
+  // typed); then it swaps to the muscles/bones/joints filter + list.
+  const showStructures = regions.length > 0 || query.length > 0;
+  const backToRegions = () => {
+    setRegions([]);
+    setQuery("");
+  };
+
   const fallbackNode = (
     <div className="flex h-full items-center justify-center p-4">
       <BodySilhouette
@@ -279,86 +288,77 @@ export function AnatomyExplorer({
   return (
     <div className="grid gap-4 lg:grid-cols-[18rem_1fr_21rem]">
       {/* ===================== LEFT PANEL ===================== */}
-      <Card className="order-2 flex min-w-0 flex-col gap-4 p-4 lg:order-1">
-        {/* 1 — Region navigation (multi-select) */}
-        <div>
-          <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Body regions · tap to filter
-          </p>
-          <div className="grid grid-cols-3 gap-1">
-            {REGIONS.map((r) => {
-              const on = regions.includes(r.id);
-              return (
+      <Card className="flex min-w-0 flex-col gap-4 p-4">
+        {showStructures ? (
+          /* ---- Structures view (after a region is picked / search typed) ---- */
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={backToRegions}
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              >
+                <ChevronLeft className="h-4 w-4" /> Body regions
+              </button>
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                {query
+                  ? `${listed.length} found`
+                  : `${listed.length} in ${regions.length} region${regions.length > 1 ? "s" : ""}`}
+              </p>
+            </div>
+
+            {/* Muscles / bones / joints filter */}
+            <div className="flex flex-wrap gap-1.5">
+              {KIND_FILTERS.map((k) => {
+                const active = kinds.includes(k.id);
+                return (
+                  <button
+                    key={k.id}
+                    type="button"
+                    onClick={() => toggleKind(k.id)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                      active
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border text-muted-foreground hover:bg-accent"
+                    )}
+                  >
+                    <k.icon className="h-3.5 w-3.5" /> {k.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="min-h-0 flex-1">
+              <div className="max-h-[22rem] space-y-0.5 overflow-y-auto pr-1 lg:max-h-[26rem]">
+                <StructureList items={listed} selectedId={selectedId} onPick={pickFromList} />
+              </div>
+            </div>
+          </>
+        ) : (
+          /* ---- Body regions view (default) ---- */
+          <div className="min-h-0 flex-1">
+            <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Body regions · tap to explore
+            </p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {REGIONS.map((r) => (
                 <button
                   key={r.id}
                   type="button"
                   onClick={() => toggleRegion(r.id)}
-                  aria-pressed={on}
-                  className={cn(
-                    "truncate rounded-md border px-2 py-1 text-[11px] transition-colors",
-                    on
-                      ? "border-primary bg-primary/10 font-medium text-primary"
-                      : "border-transparent text-muted-foreground hover:bg-accent"
-                  )}
+                  className="truncate rounded-lg border border-border px-2 py-2.5 text-[11px] text-muted-foreground transition-colors hover:border-primary hover:bg-primary/10 hover:text-primary"
                 >
                   {r.label}
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <Separator />
 
-        {/* 2 — Muscles / bones / joints filter + list */}
-        <div className="flex flex-wrap gap-1.5">
-          {KIND_FILTERS.map((k) => {
-            const active = kinds.includes(k.id);
-            return (
-              <button
-                key={k.id}
-                type="button"
-                onClick={() => toggleKind(k.id)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
-                  active
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border text-muted-foreground hover:bg-accent"
-                )}
-              >
-                <k.icon className="h-3.5 w-3.5" /> {k.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="min-h-0 flex-1">
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              {query
-                ? `Results (${listed.length})`
-                : regions.length
-                ? `${listed.length} in ${regions.length} region${regions.length > 1 ? "s" : ""}`
-                : "Structures"}
-            </p>
-            {regions.length && !query ? (
-              <button
-                type="button"
-                onClick={() => setRegions([])}
-                className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary"
-              >
-                Clear <X className="h-3 w-3" />
-              </button>
-            ) : null}
-          </div>
-          <div className="max-h-56 space-y-0.5 overflow-y-auto pr-1 lg:max-h-72">
-            <StructureList items={listed} selectedId={selectedId} onPick={pickFromList} />
-          </div>
-        </div>
-
-        <Separator />
-
-        {/* 3 — Search */}
+        {/* Search (always available) */}
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -382,7 +382,7 @@ export function AnatomyExplorer({
       </Card>
 
       {/* ===================== CENTER: VIEWER ===================== */}
-      <Card className="relative order-1 flex min-h-[60vh] min-w-0 flex-col overflow-hidden p-0 lg:order-2 lg:min-h-[40rem]">
+      <Card className="relative flex min-h-[60vh] min-w-0 flex-col overflow-hidden p-0 lg:min-h-[40rem]">
         {/* Floating toolbar */}
         <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
           <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-full border border-border bg-card/90 p-1 shadow-soft backdrop-blur">
@@ -499,7 +499,7 @@ export function AnatomyExplorer({
       </Card>
 
       {/* ===================== RIGHT PANEL ===================== */}
-      <div className="order-3 flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4">
         {/* Layers */}
         <Card className="p-4">
           <p className="mb-2 flex items-center gap-1.5 text-sm font-medium">
