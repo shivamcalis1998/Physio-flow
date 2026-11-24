@@ -289,6 +289,30 @@ export function AnatomyExplorer({
     <div className="grid gap-4 lg:grid-cols-[18rem_1fr_21rem]">
       {/* ===================== LEFT PANEL ===================== */}
       <Card className="flex min-w-0 flex-col gap-4 p-4">
+        {/* Search (always available, top) */}
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search muscles, bones, joints…"
+            className="pl-9 pr-9"
+            aria-label="Search anatomical structures"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : null}
+        </div>
+
+        <Separator />
+
         {showStructures ? (
           /* ---- Structures view (after a region is picked / search typed) ---- */
           <>
@@ -356,29 +380,6 @@ export function AnatomyExplorer({
           </div>
         )}
 
-        <Separator />
-
-        {/* Search (always available) */}
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search muscles, bones, joints…"
-            className="pl-9 pr-9"
-            aria-label="Search anatomical structures"
-          />
-          {query ? (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          ) : null}
-        </div>
       </Card>
 
       {/* ===================== CENTER: VIEWER ===================== */}
