@@ -57,7 +57,7 @@ export default async function AnatomyPage({
     <div className="space-y-6 animate-fade-in">
       <PageHeader
         title="Anatomy Explorer"
-        description="Interactive 3D muscular & skeletal reference — select a structure to see its anatomy and linked exercises. Educational reference only; not patient-specific findings."
+        description="Interactive 3D muscular, skeletal & joint reference — select a structure to see its anatomy and linked exercises. Models: BodyParts3D / Z-Anatomy (CC BY-SA)."
       />
       <AnatomyExplorer
         library={(library as Exercise[]) ?? []}

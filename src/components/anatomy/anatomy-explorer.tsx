@@ -35,7 +35,6 @@ import {
 } from "./structure-detail";
 import {
   REGIONS,
-  REGION_LABEL,
   STRUCTURES,
   STRUCTURE_BY_ID,
   structuresInRegion,
@@ -147,11 +146,13 @@ const LAYER_ROWS: { id: AnatomyLayer; label: string }[] = [
 
 const VIEWS: CameraView[] = ["front", "back", "left", "right"];
 
-const KIND_COLOR: Record<StructureKind, string> = {
-  muscle: "#f59e0b",
-  bone: "#1d4ed8",
-  joint: "#9333ea",
-};
+const LAYER_FILTERS = [
+  ["muscles", "Muscles"],
+  ["bones", "Bones"],
+  ["joints", "Joints"],
+  ["all", "All"],
+] as const;
+type LayerFilter = (typeof LAYER_FILTERS)[number][0];
 
 function presetToLayers(p: LayerPreset): {
   layers: Record<AnatomyLayer, boolean>;
@@ -226,6 +227,18 @@ export function AnatomyExplorer({
   const applyPreset = useCallback((p: LayerPreset) => {
     setPreset(p);
     setLayerState(presetToLayers(p));
+  }, []);
+
+  const applyLayerFilter = useCallback((f: LayerFilter) => {
+    setLayerState({
+      layers: {
+        muscles: f === "muscles" || f === "all",
+        skeleton: f === "bones" || f === "all",
+        joints: f === "joints" || f === "all",
+        skin: false,
+      },
+      xray: false,
+    });
   }, []);
 
   const toggleLayer = useCallback((id: AnatomyLayer) => {
@@ -473,8 +486,37 @@ export function AnatomyExplorer({
 
       {/* ===================== CENTER: VIEWER ===================== */}
       <Card className="relative flex min-h-[60vh] min-w-0 flex-col overflow-hidden p-0 lg:min-h-[40rem]">
+        {/* Layer filter */}
+        <div className="pointer-events-none absolute left-3 top-3 z-20">
+          <div className="pointer-events-auto flex gap-0.5 rounded-full border border-border bg-card/90 p-0.5 text-xs shadow-soft backdrop-blur">
+            {LAYER_FILTERS.map(([f, label]) => {
+              const active =
+                f === "all"
+                  ? layers.muscles && layers.skeleton && layers.joints
+                  : f === "muscles"
+                  ? layers.muscles && !layers.skeleton && !layers.joints
+                  : f === "bones"
+                  ? layers.skeleton && !layers.muscles && !layers.joints
+                  : layers.joints && !layers.muscles && !layers.skeleton;
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => applyLayerFilter(f)}
+                  className={cn(
+                    "rounded-full px-2.5 py-1 transition-colors",
+                    active ? "bg-primary text-primary-foreground" : "hover:bg-accent"
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Floating toolbar */}
-        <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-3">
           <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-full border border-border bg-card/90 p-1 shadow-soft backdrop-blur">
             {VIEWS.map((v) => (
               <button
@@ -538,15 +580,6 @@ export function AnatomyExplorer({
             </div>
           </div>
         ) : null}
-        <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex flex-col gap-1">
-          <Badge variant="outline" className="bg-card/80 text-[10px] backdrop-blur">
-            Drag rotate · Scroll zoom · Right-drag / two-finger move
-          </Badge>
-          <Badge variant="outline" className="bg-card/80 text-[10px] backdrop-blur">
-            BodyParts3D / Z-Anatomy · CC BY-SA
-          </Badge>
-        </div>
-
         {modelMissing ? (
           <div className="pointer-events-none absolute bottom-3 right-3 z-10 max-w-[15rem]">
             <Badge variant="outline" className="bg-card/80 text-[10px] leading-snug backdrop-blur">
@@ -568,20 +601,6 @@ export function AnatomyExplorer({
             highlightStructureIds={[...regionHighlightIds, ...pinned.map((p) => p.id)]}
             focusStructureId={selectedId}
             focusToken={focusToken}
-            annotations={
-              selected && selectedId
-                ? [
-                    {
-                      id: selectedId,
-                      title: selected.name,
-                      subtitle: `${selected.kind[0].toUpperCase()}${selected.kind.slice(1)}${
-                        selected.region ? ` · ${REGION_LABEL[selected.region]}` : ""
-                      }`,
-                      color: KIND_COLOR[selected.kind],
-                    },
-                  ]
-                : []
-            }
             onSelect={(id) => selectStructure(id, false)}
             onHover={setHoveredId}
             onLoaded={({ counts, names, structures }) => {

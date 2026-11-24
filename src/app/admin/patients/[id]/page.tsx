@@ -12,7 +12,6 @@ import {
   FileText,
   CheckCircle2,
   UserPlus,
-  PersonStanding,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/shared/page-header";
@@ -132,7 +131,6 @@ export default async function PatientProfilePage({ params }: { params: { id: str
   const programDays = latestProgram?.days ?? [];
   const lib = (library as Exercise[]) ?? [];
   const bodyMaps = (bodyMapRows as unknown as AssessmentWithPoints[]) ?? [];
-  const affectedRegion = bodyMaps[0]?.points?.[0]?.region ?? null;
   const age = ageFromDob(p.date_of_birth);
 
   const patientOption = [{ id: p.id, full_name: p.full_name }];
@@ -173,11 +171,6 @@ export default async function PatientProfilePage({ params }: { params: { id: str
                 </a>
               </Button>
             ) : null}
-            <Button asChild variant="outline">
-              <Link href={`/admin/anatomy?patient=${p.id}`}>
-                <PersonStanding className="h-4 w-4 text-primary" /> Anatomy
-              </Link>
-            </Button>
             <NewAppointmentButton
               patients={patientOption}
               defaultPatientId={p.id}

@@ -146,7 +146,44 @@ export default async function PatientsPage({
           action={<AddPatientButton />}
         />
       ) : (
-        <Card className="overflow-hidden">
+        <>
+          {/* Mobile: card list (no horizontal scroll) */}
+          <div className="space-y-2 md:hidden">
+            {list.map((p) => (
+              <Card key={p.id} className="p-3">
+                <div className="flex items-center gap-3">
+                  <Link
+                    href={`/admin/patients/${p.id}`}
+                    className="flex min-w-0 flex-1 items-center gap-3 font-medium hover:text-primary"
+                  >
+                    <PersonAvatar name={p.full_name} avatarUrl={p.profile?.avatar_url} />
+                    <div className="min-w-0">
+                      <p className="truncate">{p.full_name}</p>
+                      <p className="truncate text-xs font-normal text-muted-foreground">
+                        <span className="font-mono">{p.patient_code}</span>
+                        {" · "}
+                        <span className="font-semibold text-success">
+                          {completedByPatient.get(p.id) ?? 0}
+                        </span>{" "}
+                        sessions
+                        {p.profile_id ? " · Portal" : ""}
+                      </p>
+                    </div>
+                  </Link>
+                  <TreatmentStatusBadge status={p.treatment_status} />
+                  <PatientActions patient={p} program={activeProgram.get(p.id) ?? null} />
+                </div>
+                {p.diagnosis ? (
+                  <div className="mt-2">
+                    <Badge variant="muted">{p.diagnosis}</Badge>
+                  </div>
+                ) : null}
+              </Card>
+            ))}
+          </div>
+
+          {/* Desktop: table */}
+          <Card className="hidden overflow-hidden md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -218,7 +255,8 @@ export default async function PatientsPage({
               })}
             </TableBody>
           </Table>
-        </Card>
+          </Card>
+        </>
       )}
     </div>
   );
