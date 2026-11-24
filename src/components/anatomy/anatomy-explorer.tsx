@@ -279,7 +279,7 @@ export function AnatomyExplorer({
   return (
     <div className="grid gap-4 lg:grid-cols-[18rem_1fr_21rem]">
       {/* ===================== LEFT PANEL ===================== */}
-      <Card className="flex flex-col gap-4 p-4">
+      <Card className="order-2 flex min-w-0 flex-col gap-4 p-4 lg:order-1">
         {/* 1 — Region navigation (multi-select) */}
         <div>
           <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -382,7 +382,7 @@ export function AnatomyExplorer({
       </Card>
 
       {/* ===================== CENTER: VIEWER ===================== */}
-      <Card className="relative flex min-h-[32rem] flex-col overflow-hidden p-0 lg:min-h-[40rem]">
+      <Card className="relative order-1 flex min-h-[60vh] min-w-0 flex-col overflow-hidden p-0 lg:order-2 lg:min-h-[40rem]">
         {/* Floating toolbar */}
         <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
           <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-full border border-border bg-card/90 p-1 shadow-soft backdrop-blur">
@@ -466,7 +466,7 @@ export function AnatomyExplorer({
           </div>
         ) : null}
 
-        <div className="h-full w-full flex-1">
+        <div className="absolute inset-0">
           <AnatomyCanvas
             view={view}
             resetToken={resetToken}
@@ -499,7 +499,7 @@ export function AnatomyExplorer({
       </Card>
 
       {/* ===================== RIGHT PANEL ===================== */}
-      <div className="flex flex-col gap-4">
+      <div className="order-3 flex min-w-0 flex-col gap-4">
         {/* Layers */}
         <Card className="p-4">
           <p className="mb-2 flex items-center gap-1.5 text-sm font-medium">
