@@ -124,6 +124,8 @@ function SystemModel({
   const { scene } = useGLTF(def.url, DRACO_PATH);
   const hlColor = LAYER_COLOR[def.layer] ?? LAYER_COLOR.skeleton;
   const selColor = SELECT_COLOR[def.layer] ?? SELECT_COLOR.skeleton;
+  // While isolating, nothing should light up (not even on hover) — natural only.
+  const isolating = !!(isolateSet && isolateSet.size);
 
   const { root, meshes } = useMemo(() => {
     const root = scene.clone(true);
@@ -175,6 +177,11 @@ function SystemModel({
 
   // Heavy pass: runs ONLY when visibility/selection/xray change (never on hover).
   useEffect(() => {
+    // When isolating, the chosen structure(s) are already the only thing on
+    // screen — so show their NATURAL anatomy colour with NO highlight glow
+    // (no red/amber/blue/green wash). Highlight exists only to find a part among
+    // many; it's pointless (and distorts the colour) once isolated.
+    const isolating = !!(isolateSet && isolateSet.size);
     for (const m of meshes) {
       const mat = m.mesh.material as THREE.MeshStandardMaterial;
       const selected = selectedStructureId != null && m.structureId === selectedStructureId;
@@ -184,11 +191,15 @@ function SystemModel({
       if (m.connective && !showConnective) visible = false;
       // Isolate to a set of structures, still honouring the kind filter (so a
       // region can be isolated to just its muscles / bones / joints or a mix).
-      if (isolateSet && isolateSet.size)
-        visible = visible && !!m.structureId && isolateSet.has(m.structureId);
+      if (isolating)
+        visible = visible && !!m.structureId && isolateSet!.has(m.structureId);
       m.mesh.visible = visible;
 
-      if (selected) {
+      if (isolating) {
+        // Isolated → natural colour, no glow.
+        setEmissive(m.mesh, BLACK, 0);
+        m.mesh.userData.hl = "none";
+      } else if (selected) {
         // The clicked structure glows its selection colour (muscle red, bone/
         // joint white) so it is unmistakable even inside a same-coloured region.
         setEmissive(m.mesh, selColor, 2.2);
@@ -203,8 +214,8 @@ function SystemModel({
 
       if (xray) {
         mat.transparent = true;
-        mat.opacity = selected || inRegion ? 1 : 0.12;
-        mat.depthWrite = selected || inRegion;
+        mat.opacity = selected || inRegion || isolating ? 1 : 0.12;
+        mat.depthWrite = selected || inRegion || isolating;
       } else {
         mat.transparent = false;
         mat.opacity = 1;
@@ -228,8 +239,9 @@ function SystemModel({
         e.stopPropagation();
         const obj = e.object as THREE.Mesh;
         const id = obj?.userData?.structureId ?? null;
-        // Only hover-highlight meshes that aren't already selected/region-lit.
-        if (id && obj.userData?.hl === "none") setEmissive(obj, HOVER, 0.65);
+        // Only hover-highlight meshes that aren't already selected/region-lit —
+        // and never while isolating (isolated parts stay their natural colour).
+        if (!isolating && id && obj.userData?.hl === "none") setEmissive(obj, HOVER, 0.65);
         onHover(id);
       }}
       onPointerOut={(e: any) => {

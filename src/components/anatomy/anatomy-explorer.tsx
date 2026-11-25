@@ -708,6 +708,43 @@ export function AnatomyExplorer({
         </div>
       </Card>
 
+      {/* Mobile-only quick isolate controls — placed right under the map so they
+          are reachable without scrolling down to the right panel. Hidden on lg+
+          (there the same actions live in the right-hand cards). */}
+      {selectedId || canIsolateRegion ? (
+        <div className="flex flex-wrap gap-2 lg:hidden">
+          {selectedId && selected ? (
+            <Button
+              size="sm"
+              variant={isolate ? "default" : "outline"}
+              className="flex-1"
+              onClick={() => {
+                setIsolateRegion(false);
+                setIsolate((s) => !s);
+                setFitToken((t) => t + 1);
+              }}
+            >
+              <Focus className="h-4 w-4" /> {isolate ? "Show all" : "Isolate this"}
+            </Button>
+          ) : null}
+          {canIsolateRegion ? (
+            <Button
+              size="sm"
+              variant={isolateRegion ? "default" : "outline"}
+              className="flex-1"
+              onClick={() => {
+                setIsolate(false);
+                setIsolateRegion((s) => !s);
+                setFitToken((t) => t + 1);
+              }}
+            >
+              <Focus className="h-4 w-4" />{" "}
+              {isolateRegion ? "Show all" : `Isolate ${isolateRegionLabel}`}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* ===================== RIGHT PANEL ===================== */}
       <div className="flex min-w-0 flex-col gap-4">
         {/* Patient condition builder */}
