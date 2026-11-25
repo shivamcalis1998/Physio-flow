@@ -485,10 +485,10 @@ export function AnatomyExplorer({
       </Card>
 
       {/* ===================== CENTER: VIEWER ===================== */}
-      <Card className="relative flex min-h-[60vh] min-w-0 flex-col overflow-hidden p-0 lg:min-h-[40rem]">
-        {/* Layer filter */}
-        <div className="pointer-events-none absolute left-3 top-3 z-20">
-          <div className="pointer-events-auto flex gap-0.5 rounded-full border border-border bg-card/90 p-0.5 text-xs shadow-soft backdrop-blur">
+      <Card className="flex min-h-[60vh] min-w-0 flex-col overflow-hidden p-0 lg:min-h-[40rem]">
+        {/* Top bar: layer filter (outside the model) + current structure name */}
+        <div className="flex items-center justify-between gap-2 border-b border-border px-2 py-1.5">
+          <div className="flex gap-0.5 overflow-x-auto rounded-full border border-border p-0.5 text-xs [&::-webkit-scrollbar]:hidden">
             {LAYER_FILTERS.map(([f, label]) => {
               const active =
                 f === "all"
@@ -504,7 +504,7 @@ export function AnatomyExplorer({
                   type="button"
                   onClick={() => applyLayerFilter(f)}
                   className={cn(
-                    "rounded-full px-2.5 py-1 transition-colors",
+                    "shrink-0 rounded-full px-2.5 py-1 transition-colors",
                     active ? "bg-primary text-primary-foreground" : "hover:bg-accent"
                   )}
                 >
@@ -513,8 +513,26 @@ export function AnatomyExplorer({
               );
             })}
           </div>
+          {hoveredName || selected ? (
+            <span className="truncate pr-1 text-xs font-medium text-foreground">
+              {hoveredName ?? selected?.name}
+            </span>
+          ) : null}
         </div>
 
+        <div className="relative flex-1">
+        {/* Tap tooltip — fixed at top, does NOT follow the body on zoom/drag */}
+        {selected ? (
+          <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
+            <div className="pointer-events-auto max-w-[90%] rounded-xl border border-border bg-card/95 px-3 py-1.5 text-center shadow-soft backdrop-blur">
+              <p className="truncate text-sm font-semibold">{selected.name}</p>
+              <p className="text-[11px] capitalize text-muted-foreground">
+                {selected.kind}
+                {selected.region ? ` · ${selected.region}` : ""}
+              </p>
+            </div>
+          </div>
+        ) : null}
         {/* Floating toolbar */}
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-3">
           <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-full border border-border bg-card/90 p-1 shadow-soft backdrop-blur">
@@ -572,14 +590,6 @@ export function AnatomyExplorer({
           </div>
         </div>
 
-        {/* Hover tooltip */}
-        {hoveredName ? (
-          <div className="pointer-events-none absolute bottom-14 left-1/2 z-10 -translate-x-1/2">
-            <div className="rounded-full border border-border bg-card/95 px-3 py-1 text-sm font-medium shadow-soft backdrop-blur">
-              {hoveredName}
-            </div>
-          </div>
-        ) : null}
         {modelMissing ? (
           <div className="pointer-events-none absolute bottom-3 right-3 z-10 max-w-[15rem]">
             <Badge variant="outline" className="bg-card/80 text-[10px] leading-snug backdrop-blur">
@@ -618,6 +628,7 @@ export function AnatomyExplorer({
             onError={() => setModelMissing(true)}
             fallback={fallbackNode}
           />
+        </div>
         </div>
       </Card>
 

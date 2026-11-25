@@ -79,7 +79,7 @@ export default async function ConditionPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">What we're working on</CardTitle>
+              <CardTitle className="text-base">Areas being treated</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
               {points.map((p) => (
