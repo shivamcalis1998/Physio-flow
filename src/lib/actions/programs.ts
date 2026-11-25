@@ -338,6 +338,29 @@ export async function markProgramDay(
   }
 }
 
+/* Mark the current day for MANY patients at once (today's rounds).
+ * Each patient is processed independently; failures are reported per-patient
+ * rather than aborting the whole batch. */
+export async function markProgramDaysBulk(
+  items: { programId: string; patientId: string }[],
+  status: DayStatus,
+  notes?: string
+): Promise<{
+  ok: boolean;
+  completed: number;
+  failed: { patientId: string; error: string }[];
+}> {
+  const failed: { patientId: string; error: string }[] = [];
+  let completed = 0;
+  for (const it of items) {
+    const res = await markProgramDay(it.programId, it.patientId, status, notes);
+    if (res.ok) completed += 1;
+    else failed.push({ patientId: it.patientId, error: res.error ?? "Could not mark the day" });
+  }
+  revalidatePath("/admin/patients");
+  return { ok: failed.length === 0, completed, failed };
+}
+
 /* PATIENT: request to skip a future date range (admin accepts/denies). */
 export async function requestSkipDay(
   programId: string,

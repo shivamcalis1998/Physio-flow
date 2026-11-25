@@ -1,25 +1,12 @@
-import Link from "next/link";
 import { Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
-import { TreatmentStatusBadge } from "@/components/shared/status-badge";
 import { PatientFilters } from "@/components/admin/patient-filters";
 import { PeriodFilter } from "@/components/admin/period-filter";
-import { PatientActions } from "@/components/admin/patient-actions";
 import { AddPatientButton } from "@/components/admin/add-patient-button";
-import { PersonAvatar } from "@/components/shared/person-avatar";
-import { ageFromDob, formatDate } from "@/lib/utils";
+import { PatientList } from "@/components/admin/patient-list";
 import type { Patient } from "@/lib/supabase/database.types";
 
 type PatientRow = Patient & { profile: { avatar_url: string | null } | null };
@@ -146,117 +133,13 @@ export default async function PatientsPage({
           action={<AddPatientButton />}
         />
       ) : (
-        <>
-          {/* Mobile: card list (no horizontal scroll) */}
-          <div className="space-y-2 md:hidden">
-            {list.map((p) => (
-              <Card key={p.id} className="p-3">
-                <div className="flex items-center gap-3">
-                  <Link
-                    href={`/admin/patients/${p.id}`}
-                    className="flex min-w-0 flex-1 items-center gap-3 font-medium hover:text-primary"
-                  >
-                    <PersonAvatar name={p.full_name} avatarUrl={p.profile?.avatar_url} />
-                    <div className="min-w-0">
-                      <p className="truncate">{p.full_name}</p>
-                      <p className="truncate text-xs font-normal text-muted-foreground">
-                        <span className="font-mono">{p.patient_code}</span>
-                        {" · "}
-                        <span className="font-semibold text-success">
-                          {completedByPatient.get(p.id) ?? 0}
-                        </span>{" "}
-                        sessions
-                        {p.profile_id ? " · Portal" : ""}
-                      </p>
-                    </div>
-                  </Link>
-                  <TreatmentStatusBadge status={p.treatment_status} />
-                  <PatientActions patient={p} program={activeProgram.get(p.id) ?? null} />
-                </div>
-                {p.diagnosis ? (
-                  <div className="mt-2">
-                    <Badge variant="muted">{p.diagnosis}</Badge>
-                  </div>
-                ) : null}
-              </Card>
-            ))}
-          </div>
-
-          {/* Desktop: table */}
-          <Card className="hidden overflow-hidden md:block">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Patient</TableHead>
-                <TableHead>ID</TableHead>
-                <TableHead className="hidden md:table-cell">Diagnosis</TableHead>
-                <TableHead className="hidden lg:table-cell">Age</TableHead>
-                <TableHead>Sessions</TableHead>
-                <TableHead className="hidden sm:table-cell">Registered</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="w-10"></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {list.map((p) => {
-                const age = ageFromDob(p.date_of_birth);
-                return (
-                  <TableRow key={p.id}>
-                    <TableCell>
-                      <Link
-                        href={`/admin/patients/${p.id}`}
-                        className="flex items-center gap-3 font-medium hover:text-primary"
-                      >
-                        <PersonAvatar name={p.full_name} avatarUrl={p.profile?.avatar_url} />
-                        <span className="min-w-0">
-                          <span className="block truncate">{p.full_name}</span>
-                          {p.profile_id ? (
-                            <span className="text-xs font-normal text-success">
-                              Portal active
-                            </span>
-                          ) : (
-                            <span className="text-xs font-normal text-muted-foreground">
-                              No portal login
-                            </span>
-                          )}
-                        </span>
-                      </Link>
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      {p.patient_code}
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell">
-                      {p.diagnosis ? (
-                        <Badge variant="muted">{p.diagnosis}</Badge>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell">
-                      {age != null ? `${age} yrs` : "—"}
-                    </TableCell>
-                    <TableCell>
-                      <span className="font-semibold text-success">
-                        {completedByPatient.get(p.id) ?? 0}
-                      </span>
-                      <span className="text-xs text-muted-foreground"> done</span>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell text-muted-foreground">
-                      {formatDate(p.registration_date)}
-                    </TableCell>
-                    <TableCell>
-                      <TreatmentStatusBadge status={p.treatment_status} />
-                    </TableCell>
-                    <TableCell>
-                      <PatientActions patient={p} program={activeProgram.get(p.id) ?? null} />
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-          </Card>
-        </>
+        <PatientList
+          items={list.map((p) => ({
+            patient: p,
+            completed: completedByPatient.get(p.id) ?? 0,
+            program: activeProgram.get(p.id) ?? null,
+          }))}
+        />
       )}
     </div>
   );

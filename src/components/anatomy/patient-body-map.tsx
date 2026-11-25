@@ -125,8 +125,9 @@ export function PatientBodyMap({
     if (viewing) return; // viewing a saved assessment is read-only
     const s = structMap.current.get(id);
     setDraft((prev) =>
+      // Click an already-marked structure to toggle it OFF (deselect).
       prev.some((d) => d.id === id)
-        ? prev
+        ? prev.filter((d) => d.id !== id)
         : [
             ...prev,
             {
@@ -316,7 +317,7 @@ export function PatientBodyMap({
                       !viewing &&
                       setDraft((prev) =>
                         prev.some((d) => d.id === `region:${region}:${side}`)
-                          ? prev
+                          ? prev.filter((d) => d.id !== `region:${region}:${side}`)
                           : [
                               ...prev,
                               {
