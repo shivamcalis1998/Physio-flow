@@ -302,6 +302,7 @@ export function PatientBodyMap({
               selectedStructureId={null}
               highlightStructureIds={highlightIds}
               annotations={annotations}
+              onAnnotationRemove={viewing ? undefined : removeDraft}
               onSelect={(id) => id && addStructure(id)}
               onLoaded={({ structures }) => {
                 for (const s of structures) structMap.current.set(s.id, s);

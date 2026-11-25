@@ -18,7 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "@/components/ui/sonner";
 import { shareFullReport } from "@/lib/actions/reports";
-import { downloadPdf, sharePdf } from "@/lib/pdf/client";
+import { fetchPdfBlob, saveBlob } from "@/lib/pdf/client";
 
 type Mode = "download" | "share" | "patient";
 
@@ -69,6 +69,32 @@ export function PeriodReportDialog({
   const filename = `report_${from}_to_${to}.pdf`;
   const shareText = "Here is your physiotherapy report.";
 
+  // Warm the PDF per URL so "Share" can fire the native sheet inside the tap
+  // (an awaited fetch would expire the gesture and fall back to a download).
+  const blobCache = React.useRef<Map<string, Blob>>(new Map());
+  const blobPromises = React.useRef<Map<string, Promise<Blob>>>(new Map());
+  const ensureBlob = React.useCallback((u: string): Promise<Blob> => {
+    const cached = blobCache.current.get(u);
+    if (cached) return Promise.resolve(cached);
+    let pr = blobPromises.current.get(u);
+    if (!pr) {
+      pr = fetchPdfBlob(u).then((b) => {
+        blobCache.current.set(u, b);
+        return b;
+      });
+      blobPromises.current.set(u, pr);
+    }
+    return pr;
+  }, []);
+
+  // Pre-fetch the current PDF while the dialog is open (debounced for the rate
+  // field), so Download/Share act instantly when confirmed.
+  React.useEffect(() => {
+    if (!open || chosen.length === 0) return;
+    const t = setTimeout(() => ensureBlob(url).catch(() => {}), 350);
+    return () => clearTimeout(t);
+  }, [open, url, chosen.length, ensureBlob]);
+
   function start(m: Mode) {
     setMode(m);
     setOpen(true);
@@ -82,11 +108,20 @@ export function PeriodReportDialog({
     setBusy(true);
     try {
       if (mode === "download") {
-        await downloadPdf(url, filename);
+        saveBlob(await ensureBlob(url), filename);
         setOpen(false);
       } else if (mode === "share") {
-        const how = await sharePdf(url, filename, "Physiotherapy report", shareText);
-        if (how === "downloaded") {
+        // Use the warmed blob so share() stays inside the tap gesture.
+        const blob = blobCache.current.get(url) ?? (await ensureBlob(url));
+        const file = new File([blob], filename, { type: "application/pdf" });
+        const nav = navigator as Navigator & {
+          canShare?: (d?: ShareData) => boolean;
+          share?: (d: ShareData) => Promise<void>;
+        };
+        if (nav.canShare && nav.canShare({ files: [file] }) && nav.share) {
+          await nav.share({ files: [file], title: "Physiotherapy report", text: shareText });
+        } else {
+          saveBlob(blob, filename);
           toast.success("PDF saved — attach it in WhatsApp or email to share.");
         }
         setOpen(false);

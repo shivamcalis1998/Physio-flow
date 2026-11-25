@@ -441,7 +441,14 @@ function Projector({
 }
 
 /** HTML overlay: lays the callout boxes into left/right columns with leaders. */
-export function AnnotationOverlay({ state }: { state: ProjectState }) {
+export function AnnotationOverlay({
+  state,
+  onRemove,
+}: {
+  state: ProjectState;
+  /** When provided, the expanded callout shows a "Remove" action. */
+  onRemove?: (id: string) => void;
+}) {
   const { items, width, height } = state;
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -543,6 +550,19 @@ export function AnnotationOverlay({ state }: { state: ProjectState }) {
                 {it.subtitle}
               </p>
             ) : null}
+            {isExp && onRemove ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRemove(it.id);
+                  setExpandedId(null);
+                }}
+                className="mt-2 flex w-full items-center justify-center gap-1 rounded-md bg-destructive/10 px-2 py-1 text-[11px] font-semibold text-destructive hover:bg-destructive/20"
+              >
+                <span aria-hidden className="text-[13px] leading-none">×</span> Remove
+              </button>
+            ) : null}
           </div>
         );
       })}
@@ -573,6 +593,8 @@ export interface AnatomyCanvasProps {
   focusToken?: number;
   /** Callout boxes shown on structures (name + condition + pain). */
   annotations?: AnnotationData[];
+  /** When set, tapping a callout shows a "Remove" action that calls this. */
+  onAnnotationRemove?: (id: string) => void;
   onSelect: (id: string | null) => void;
   onHover?: (id: string | null) => void;
   onLoaded: (info: {
@@ -614,6 +636,7 @@ export function AnatomyCanvas({
   focusStructureId,
   focusToken = 0,
   annotations,
+  onAnnotationRemove,
   onSelect,
   onHover,
   onLoaded,
@@ -762,7 +785,7 @@ export function AnatomyCanvas({
           onProject={setProjected}
         />
       </Canvas>
-      <AnnotationOverlay state={projected} />
+      <AnnotationOverlay state={projected} onRemove={onAnnotationRemove} />
       </div>
     </CanvasErrorBoundary>
   );
