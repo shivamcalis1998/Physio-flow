@@ -190,7 +190,10 @@ function SystemModel({
       const inRegion = !isolating && m.structureId != null && highlightSet.has(m.structureId);
 
       let visible = layerVisible;
-      if (m.connective && !showConnective) visible = false;
+      // Hide the enveloping fascia/connective sheet by default — and ALWAYS in
+      // X-ray, where that big translucent sheet is the main cause of the muddy,
+      // flickering overlap.
+      if (m.connective && (!showConnective || xray)) visible = false;
       // Isolate to a set of structures, still honouring the kind filter (so a
       // region can be isolated to just its muscles / bones / joints or a mix).
       if (isolating)
@@ -214,16 +217,30 @@ function SystemModel({
       }
 
       if (xray) {
-        mat.transparent = true;
-        mat.opacity = selected || inRegion || isolating ? 1 : 0.12;
-        mat.depthWrite = selected || inRegion || isolating;
+        // "Glass body": the skin is a faint HOLLOW SHELL and the muscles/bones
+        // sit SOLID inside it. The shell doesn't write depth (so it never hides
+        // the internals) and draws last so it washes faintly over them.
+        if (def.layer === "skin") {
+          mat.transparent = true;
+          mat.opacity = 0.16;
+          mat.depthWrite = false;
+          mat.side = THREE.DoubleSide; // see the shell as a thin glass silhouette
+          m.mesh.renderOrder = 4;
+        } else {
+          mat.transparent = false;
+          mat.opacity = 1;
+          mat.depthWrite = true;
+          m.mesh.renderOrder = 0;
+        }
       } else {
         mat.transparent = false;
         mat.opacity = 1;
         mat.depthWrite = true;
+        mat.side = THREE.FrontSide;
+        m.mesh.renderOrder = 0;
       }
     }
-  }, [meshes, layerVisible, showConnective, xray, isolateKey, isolateSingle, selectedStructureId, highlightKey, hlColor]);
+  }, [meshes, layerVisible, showConnective, xray, isolateKey, isolateSingle, selectedStructureId, highlightKey, hlColor, def.layer]);
 
   return (
     <primitive
@@ -849,10 +866,13 @@ export function AnatomyCanvas({
                 def={def}
                 registry={registry}
                 layerVisible={
-                  // Skin is an opaque outer shell: when it's shown (and not in
-                  // X-ray), the inner layers are hidden so nothing bleeds
-                  // through. X-ray keeps them visible under a translucent skin.
-                  skinShell && def.layer !== "skin"
+                  // In X-ray, ALWAYS show the skin as the hollow "glass body"
+                  // shell (that outer shell is the whole point of the look).
+                  xray && def.layer === "skin"
+                    ? true
+                    : // Skin is an opaque outer shell: when it's shown (and not in
+                    // X-ray), the inner layers are hidden so nothing bleeds through.
+                    skinShell && def.layer !== "skin"
                     ? false
                     : visibleLayers[def.layer] !== false
                 }
