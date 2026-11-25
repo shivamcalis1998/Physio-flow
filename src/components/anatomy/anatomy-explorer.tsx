@@ -746,7 +746,7 @@ export function AnatomyExplorer({
                 ) : (
                   <EyeOff className="h-4 w-4 text-muted-foreground" />
                 )}
-                Fascia &amp; connective
+                Body surface (fascia)
               </span>
               <span className="text-[10px] text-muted-foreground">
                 {showConnective ? "shown" : "hidden"}
@@ -754,13 +754,29 @@ export function AnatomyExplorer({
             </button>
           </div>
           <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
-            Fascia is hidden so individual muscles show. Use <b>X-ray</b> or{" "}
-            <b>Isolate</b> (toolbar) to inspect deeper structures.
+            The outer body surface is the fascia sheet — hidden by default so individual muscles
+            show. Toggle it on for the surface, or use <b>X-ray</b> / <b>Isolate</b> for deeper
+            structures.
           </p>
         </Card>
 
         {/* Selected structure */}
         <Card className="flex min-h-[20rem] flex-1 flex-col p-4">
+          {selectedId && selected ? (
+            <div className="mb-3 flex gap-2">
+              <Button
+                size="sm"
+                variant={isolate ? "default" : "outline"}
+                className="flex-1"
+                onClick={() => {
+                  setIsolate((s) => !s);
+                  setFocusToken((t) => t + 1);
+                }}
+              >
+                <Focus className="h-4 w-4" /> {isolate ? "Show all" : "Isolate this"}
+              </Button>
+            </div>
+          ) : null}
           {selectedId && curated ? (
             <StructureDetail structure={curated} library={library} patient={patient} />
           ) : selectedId && selected ? (

@@ -36,7 +36,11 @@ export const DEFAULT_MODELS: AnatomyModelDef[] = [
   { url: process.env.NEXT_PUBLIC_ANATOMY_SKELETON_URL ?? "/anatomy/skeletal.glb", layer: "skeleton" },
   { url: process.env.NEXT_PUBLIC_ANATOMY_MUSCLES_URL ?? "/anatomy/muscular.glb", layer: "muscles" },
   { url: process.env.NEXT_PUBLIC_ANATOMY_JOINTS_URL ?? "/anatomy/joints.glb", layer: "joints" },
+  // Full-body skin / surface. Drop public/anatomy/skin.glb to enable the
+  // "Skin / surface" layer; it's HEAD-probed and skipped until present.
+  { url: process.env.NEXT_PUBLIC_ANATOMY_SKIN_URL ?? "/anatomy/skin.glb", layer: "skin" },
 ];
+
 
 // Per-layer highlight colours — distinct per structure type so muscle / bone /
 // joint are tellable apart (and each contrasts with its own surface). These
@@ -704,6 +708,12 @@ export function AnatomyCanvas({
     onLoadedRef.current({ names: all, counts, structures: [...byId.values()] });
   };
 
+  // Skin shown + not X-ray → it's an opaque shell; hide inner layers behind it.
+  const skinShell =
+    !xray &&
+    visibleLayers.skin !== false &&
+    (available?.some((d) => d.layer === "skin") ?? false);
+
   if (webgl === false || (available && available.length === 0)) return <>{fallback}</>;
   if (webgl === null || available === null) {
     return (
@@ -749,7 +759,14 @@ export function AnatomyCanvas({
                 key={def.url}
                 def={def}
                 registry={registry}
-                layerVisible={visibleLayers[def.layer] !== false}
+                layerVisible={
+                  // Skin is an opaque outer shell: when it's shown (and not in
+                  // X-ray), the inner layers are hidden so nothing bleeds
+                  // through. X-ray keeps them visible under a translucent skin.
+                  skinShell && def.layer !== "skin"
+                    ? false
+                    : visibleLayers[def.layer] !== false
+                }
                 showConnective={showConnective}
                 xray={xray}
                 isolateStructureId={isolateStructureId}
@@ -793,5 +810,6 @@ export function AnatomyCanvas({
 
 export default AnatomyCanvas;
 
-// Preload the default atlas with the self-hosted decoder.
-for (const m of DEFAULT_MODELS) useGLTF.preload(m.url, DRACO_PATH);
+// Preload the core atlas with the self-hosted decoder. Skin is optional and
+// often absent, so it's left out of preload to avoid a 404 before it exists.
+for (const m of DEFAULT_MODELS) if (m.layer !== "skin") useGLTF.preload(m.url, DRACO_PATH);

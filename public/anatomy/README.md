@@ -22,6 +22,26 @@ serve them from a CDN / Supabase Storage instead of the repo).
 If the files are missing or WebGL is unavailable, the Explorer automatically
 falls back to the built-in 2D body chart — no crash.
 
+### Skin / surface layer
+
+```
+public/anatomy/skin.glb      # full-body skin + head detail (1.4 MB)
+```
+
+The **Skin / surface** layer loads this full-body skin (meshes: Skin, Lip,
+Hair of head, Eyebrow). It's off by default; toggle it on, or use the
+**Full body** preset, to show the complete skinned human over the other layers.
+The file is HEAD-probed, so removing it just empties the layer (no crash).
+Override its path with `NEXT_PUBLIC_ANATOMY_SKIN_URL`.
+
+It was converted from the **BodyParts3D 4.0** integumentary system (same source
+family as the skeletal/muscular GLBs, so it aligns) via the Human-Atlas dataset —
+© The Database Center for Life Science, **CC BY 4.0**. Keep this attribution.
+
+> A separate **fascia & connective** sheet (part of `muscular.glb`, "Body surface
+> (fascia)" toggle) sits just under the skin; it's hidden by default so muscles
+> show.
+
 ## License & attribution (required — CC BY-SA)
 
 Per `License.txt` (bundled), the models are derivatives of:
