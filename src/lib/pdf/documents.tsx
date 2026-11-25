@@ -428,14 +428,19 @@ export interface AffectedArea {
   note: string | null;
 }
 
+export interface AffectedAssessment {
+  date: string;
+  summary?: string | null;
+  areas: AffectedArea[];
+}
+
 export function TreatmentSummaryDocument({
   practice,
   patient,
   stats,
   sessions,
   progress,
-  affected = [],
-  affectedDate,
+  assessments = [],
 }: {
   practice: Practice;
   patient: PatientHeaderInfo & {
@@ -446,8 +451,7 @@ export function TreatmentSummaryDocument({
   stats: { planned: number; completed: number; missed: number };
   sessions: SummarySession[];
   progress: ProgressPoint[];
-  affected?: AffectedArea[];
-  affectedDate?: string | null;
+  assessments?: AffectedAssessment[];
 }) {
   return (
     <Document title={`Treatment Summary — ${patient.full_name}`}>
@@ -482,24 +486,32 @@ export function TreatmentSummaryDocument({
           </View>
         </View>
 
-        {affected.length ? (
+        {assessments.length ? (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
-              Affected areas{affectedDate ? ` (body map — ${fmt(affectedDate)})` : ""}
+              Body-map assessments{assessments.length > 1 ? ` (${assessments.length})` : ""}
             </Text>
-            <View style={styles.tableRow}>
-              <Text style={[styles.th, { width: "40%" }]}>Area</Text>
-              <Text style={[styles.th, { width: "15%" }]}>Pain</Text>
-              <Text style={[styles.th, { width: "45%" }]}>Note</Text>
-            </View>
-            {affected.map((a, i) => (
-              <View key={i} style={styles.tableRow}>
-                <Text style={{ width: "40%" }}>
-                  {a.label}
-                  {a.side !== "central" ? ` (${a.side})` : ""}
+            {assessments.map((asm, ai) => (
+              <View key={ai} style={{ marginBottom: 8 }} wrap={false}>
+                <Text style={[styles.label, { marginBottom: 3 }]}>
+                  {fmt(asm.date)} — {asm.areas.length} area{asm.areas.length === 1 ? "" : "s"}
+                  {asm.summary ? `: ${asm.summary}` : ""}
                 </Text>
-                <Text style={{ width: "15%" }}>{a.pain != null ? `${a.pain}/10` : "—"}</Text>
-                <Text style={{ width: "45%" }}>{a.note ?? "—"}</Text>
+                <View style={styles.tableRow}>
+                  <Text style={[styles.th, { width: "40%" }]}>Area</Text>
+                  <Text style={[styles.th, { width: "15%" }]}>Pain</Text>
+                  <Text style={[styles.th, { width: "45%" }]}>Note</Text>
+                </View>
+                {asm.areas.map((a, i) => (
+                  <View key={i} style={styles.tableRow}>
+                    <Text style={{ width: "40%" }}>
+                      {a.label}
+                      {a.side !== "central" ? ` (${a.side})` : ""}
+                    </Text>
+                    <Text style={{ width: "15%" }}>{a.pain != null ? `${a.pain}/10` : "—"}</Text>
+                    <Text style={{ width: "45%" }}>{a.note ?? "—"}</Text>
+                  </View>
+                ))}
               </View>
             ))}
           </View>

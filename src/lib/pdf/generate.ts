@@ -7,9 +7,17 @@ import {
   PeriodReportDocument,
   type ProgressPoint,
   type PeriodDay,
+  type AffectedAssessment,
 } from "./documents";
 import { METRIC_LABEL } from "@/lib/utils";
-import type { Patient, TreatmentSession, ProgressRecord } from "@/lib/supabase/database.types";
+import { REGION_LABEL } from "@/lib/anatomy/data";
+import type { BodyRegion } from "@/lib/anatomy/types";
+import type {
+  Patient,
+  TreatmentSession,
+  ProgressRecord,
+  BodyMapPoint,
+} from "@/lib/supabase/database.types";
 
 export interface GeneratedPdf {
   buffer: Buffer;
@@ -22,25 +30,36 @@ export async function generateTreatmentSummary(
   patientId: string
 ): Promise<GeneratedPdf | null> {
   const supabase = createClient();
-  const [{ data: patient }, { data: sessions }, { data: progress }, { count: missed }] =
-    await Promise.all([
-      supabase.from("patients").select("*").eq("id", patientId).maybeSingle(),
-      supabase
-        .from("treatment_sessions")
-        .select("*")
-        .eq("patient_id", patientId)
-        .order("session_date", { ascending: true }),
-      supabase
-        .from("progress_records")
-        .select("*")
-        .eq("patient_id", patientId)
-        .order("recorded_on", { ascending: true }),
-      supabase
-        .from("appointments")
-        .select("id", { count: "exact", head: true })
-        .eq("patient_id", patientId)
-        .eq("status", "missed"),
-    ]);
+  const [
+    { data: patient },
+    { data: sessions },
+    { data: progress },
+    { count: missed },
+    { data: bodyMaps },
+  ] = await Promise.all([
+    supabase.from("patients").select("*").eq("id", patientId).maybeSingle(),
+    supabase
+      .from("treatment_sessions")
+      .select("*")
+      .eq("patient_id", patientId)
+      .order("session_date", { ascending: true }),
+    supabase
+      .from("progress_records")
+      .select("*")
+      .eq("patient_id", patientId)
+      .order("recorded_on", { ascending: true }),
+    supabase
+      .from("appointments")
+      .select("id", { count: "exact", head: true })
+      .eq("patient_id", patientId)
+      .eq("status", "missed"),
+    supabase
+      .from("body_map_assessments")
+      .select("assessment_date, summary, points:body_map_points(*)")
+      .eq("patient_id", patientId)
+      .order("assessment_date", { ascending: false })
+      .limit(50),
+  ]);
 
   if (!patient) return null;
   const p = patient as Patient;
@@ -61,6 +80,22 @@ export async function generateTreatmentSummary(
       recorded: rows.length,
     })
   );
+
+  const mapRows = (bodyMaps as unknown as {
+    assessment_date: string;
+    summary: string | null;
+    points: BodyMapPoint[];
+  }[] | null) ?? [];
+  const assessments: AffectedAssessment[] = mapRows.map((m) => ({
+    date: m.assessment_date,
+    summary: m.summary,
+    areas: (m.points ?? []).map((pt) => ({
+      label: REGION_LABEL[pt.region as BodyRegion] ?? pt.region,
+      side: pt.side,
+      pain: pt.pain_score,
+      note: pt.structure_name ? `${pt.structure_name}${pt.note ? ` — ${pt.note}` : ""}` : pt.note,
+    })),
+  }));
 
   const practice = await getPracticeInfo();
 
@@ -93,6 +128,7 @@ export async function generateTreatmentSummary(
           next_plan: s.next_plan,
         })),
       progress: progressPoints,
+      assessments,
     })
   );
 

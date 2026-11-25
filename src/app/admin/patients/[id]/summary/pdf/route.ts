@@ -6,7 +6,7 @@ import { getPracticeInfo } from "@/lib/queries/practice";
 import {
   TreatmentSummaryDocument,
   type ProgressPoint,
-  type AffectedArea,
+  type AffectedAssessment,
 } from "@/lib/pdf/documents";
 import { METRIC_LABEL } from "@/lib/utils";
 import { REGION_LABEL } from "@/lib/anatomy/data";
@@ -53,10 +53,10 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       .eq("status", "missed"),
     supabase
       .from("body_map_assessments")
-      .select("assessment_date, points:body_map_points(*)")
+      .select("assessment_date, summary, points:body_map_points(*)")
       .eq("patient_id", params.id)
       .order("assessment_date", { ascending: false })
-      .limit(1),
+      .limit(50),
   ]);
 
   if (!patient) return new NextResponse("Patient not found", { status: 404 });
@@ -80,14 +80,20 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     })
   );
 
-  const latestMap = (
-    bodyMaps as unknown as { assessment_date: string; points: BodyMapPoint[] }[] | null
-  )?.[0];
-  const affected: AffectedArea[] = (latestMap?.points ?? []).map((pt) => ({
-    label: REGION_LABEL[pt.region as BodyRegion] ?? pt.region,
-    side: pt.side,
-    pain: pt.pain_score,
-    note: pt.structure_name ? `${pt.structure_name}${pt.note ? ` — ${pt.note}` : ""}` : pt.note,
+  const mapRows = (bodyMaps as unknown as {
+    assessment_date: string;
+    summary: string | null;
+    points: BodyMapPoint[];
+  }[] | null) ?? [];
+  const assessments: AffectedAssessment[] = mapRows.map((m) => ({
+    date: m.assessment_date,
+    summary: m.summary,
+    areas: (m.points ?? []).map((pt) => ({
+      label: REGION_LABEL[pt.region as BodyRegion] ?? pt.region,
+      side: pt.side,
+      pain: pt.pain_score,
+      note: pt.structure_name ? `${pt.structure_name}${pt.note ? ` — ${pt.note}` : ""}` : pt.note,
+    })),
   }));
 
   const practice = await getPracticeInfo();
@@ -121,8 +127,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
           next_plan: s.next_plan,
         })),
       progress: progressPoints,
-      affected,
-      affectedDate: latestMap?.assessment_date ?? null,
+      assessments,
     })
   );
 
