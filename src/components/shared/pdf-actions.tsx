@@ -11,15 +11,17 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/sonner";
-import { downloadPdf, sharePdf } from "@/lib/pdf/client";
+import { downloadPdf, fetchPdfBlob, saveBlob } from "@/lib/pdf/client";
 
 /**
- * Download + Share buttons for a server-generated PDF.
+ * Download + Share for a server-generated PDF.
  *
- * On mobile the Share button opens the OS share sheet (WhatsApp, Gmail…) with
- * the PDF attached. On desktop — where attaching a file to a web share isn't
- * supported — it opens a small menu (WhatsApp / Email / Copy message) and
- * downloads the PDF so it's ready to attach, instead of silently downloading.
+ * Only the native "share file" sheet can actually carry a PDF into WhatsApp /
+ * Gmail — a web page cannot attach a file to a wa.me / mailto link, so those
+ * can send TEXT only. To make the native sheet reliable on mobile we pre-fetch
+ * the PDF when the menu opens, so tapping "Share file" fires share() instantly
+ * inside the tap gesture (otherwise the download expires it and it falls back
+ * to a plain save).
  */
 export function PdfActions({
   url,
@@ -41,16 +43,36 @@ export function PdfActions({
   downloadLabel?: string;
 }) {
   const [busy, setBusy] = React.useState<null | "download" | "share">(null);
-  const [canNativeShare, setCanNativeShare] = React.useState(false);
+  const [canShareFile, setCanShareFile] = React.useState(false);
 
-  // Can this device share a FILE natively (mobile Safari/Chrome)? Probe once.
+  // Cache the fetched PDF so a tap can share it without awaiting (which would
+  // expire the gesture). Reset when the target URL changes.
+  const blobRef = React.useRef<Blob | null>(null);
+  const blobPromise = React.useRef<Promise<Blob> | null>(null);
+  React.useEffect(() => {
+    blobRef.current = null;
+    blobPromise.current = null;
+  }, [url]);
+
+  const ensureBlob = React.useCallback((): Promise<Blob> => {
+    if (blobRef.current) return Promise.resolve(blobRef.current);
+    if (!blobPromise.current) {
+      blobPromise.current = fetchPdfBlob(url).then((b) => {
+        blobRef.current = b;
+        return b;
+      });
+    }
+    return blobPromise.current;
+  }, [url]);
+
+  // Can this device share a FILE natively? (mobile Safari/Chrome, some desktops)
   React.useEffect(() => {
     try {
       const nav = navigator as Navigator & { canShare?: (d?: ShareData) => boolean };
       const probe = new File([new Blob(["x"])], "probe.pdf", { type: "application/pdf" });
-      setCanNativeShare(!!nav.canShare && nav.canShare({ files: [probe] }));
+      setCanShareFile(!!nav.canShare && nav.canShare({ files: [probe] }));
     } catch {
-      setCanNativeShare(false);
+      setCanShareFile(false);
     }
   }, []);
 
@@ -59,7 +81,7 @@ export function PdfActions({
   async function onDownload() {
     setBusy("download");
     try {
-      await downloadPdf(url, filename);
+      saveBlob(await ensureBlob(), filename);
     } catch (e) {
       toast.error((e as Error).message || "Download failed");
     } finally {
@@ -67,13 +89,24 @@ export function PdfActions({
     }
   }
 
-  // Native device share sheet with the PDF attached (mobile).
-  async function onDeviceShare() {
-    setBusy("share");
+  // Native share sheet with the PDF attached (WhatsApp, Gmail…).
+  async function onShareFile() {
+    const nav = navigator as Navigator & {
+      canShare?: (d?: ShareData) => boolean;
+      share?: (d: ShareData) => Promise<void>;
+    };
     try {
-      const how = await sharePdf(url, filename, title, shareText);
-      if (how === "downloaded") {
-        toast.success("PDF saved — attach it in WhatsApp or email to share.");
+      let blob = blobRef.current;
+      if (!blob) {
+        setBusy("share");
+        blob = await ensureBlob();
+      }
+      const file = new File([blob], filename, { type: "application/pdf" });
+      if (nav.canShare && nav.canShare({ files: [file] }) && nav.share) {
+        await nav.share({ files: [file], title: title ?? filename, text: message });
+      } else {
+        saveBlob(blob, filename);
+        toast.success("PDF saved — attach it in WhatsApp or email.");
       }
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
@@ -84,8 +117,8 @@ export function PdfActions({
     }
   }
 
-  // Open a channel, then download the PDF to attach. The channel window is
-  // opened synchronously (inside the click) so the popup blocker allows it.
+  // Text-only channels (desktop). A web link can't attach the file, so we open
+  // the app with the message AND download the PDF so it's ready to attach.
   function onChannel(channel: "whatsapp" | "email") {
     if (channel === "whatsapp") {
       window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener");
@@ -95,8 +128,11 @@ export function PdfActions({
       )}&body=${encodeURIComponent(message)}`;
     }
     setBusy("share");
-    downloadPdf(url, filename)
-      .then(() => toast.success("PDF downloaded — attach it in the opened app."))
+    ensureBlob()
+      .then((b) => {
+        saveBlob(b, filename);
+        toast.success("PDF downloaded — attach it in the opened app.");
+      })
       .catch((e) => toast.error((e as Error).message || "Download failed"))
       .finally(() => setBusy(null));
   }
@@ -122,7 +158,12 @@ export function PdfActions({
       </Button>
 
       {showShare ? (
-        <DropdownMenu>
+        <DropdownMenu
+          onOpenChange={(open) => {
+            // Warm the PDF so "Share file" can fire inside the tap gesture.
+            if (open) ensureBlob().catch(() => {});
+          }}
+        >
           <DropdownMenuTrigger asChild>
             <Button variant={variant} size={size} disabled={busy !== null}>
               {busy === "share" ? (
@@ -133,22 +174,25 @@ export function PdfActions({
               Share
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {canNativeShare ? (
+          <DropdownMenuContent align="end" className="w-56">
+            {canShareFile ? (
               <>
-                <DropdownMenuItem onSelect={onDeviceShare}>
-                  <Share2 className="h-4 w-4" /> Share via device…
+                <DropdownMenuItem onSelect={onShareFile}>
+                  <Share2 className="h-4 w-4 text-primary" /> Share file (WhatsApp, Gmail…)
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
               </>
-            ) : null}
-            <DropdownMenuItem onSelect={() => onChannel("whatsapp")}>
-              <MessageCircle className="h-4 w-4 text-success" /> WhatsApp
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onChannel("email")}>
-              <Mail className="h-4 w-4" /> Email
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
+            ) : (
+              <>
+                <DropdownMenuItem onSelect={() => onChannel("whatsapp")}>
+                  <MessageCircle className="h-4 w-4 text-success" /> WhatsApp (message + file)
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onChannel("email")}>
+                  <Mail className="h-4 w-4" /> Email (message + file)
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuItem onSelect={onCopy}>
               <Copy className="h-4 w-4" /> Copy message
             </DropdownMenuItem>
