@@ -3,7 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { assertAdmin } from "@/lib/auth";
-import { generateTreatmentSummary, generatePeriodReport } from "@/lib/pdf/generate";
+import {
+  generateTreatmentSummary,
+  generatePeriodReport,
+  generateFullReport,
+} from "@/lib/pdf/generate";
 import { sendEmail } from "@/lib/email";
 import { notifyUser } from "@/lib/notify";
 import type { ActionResult } from "./patients";
@@ -122,6 +126,75 @@ export async function sharePeriodReport(
     }
 
     revalidatePath(`/admin/patients/${patientId}`);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/**
+ * Generate the FULL report (bill + sessions + assessments + summary), store it,
+ * and share it to the patient's portal.
+ */
+export async function shareFullReport(
+  patientId: string,
+  from: string,
+  to: string,
+  rate: number,
+  include: { bill: boolean; assessment: boolean; summary: boolean } = {
+    bill: true,
+    assessment: true,
+    summary: true,
+  }
+): Promise<ActionResult> {
+  try {
+    const session = await assertAdmin();
+    if (!from || !to) return { ok: false, error: "Pick a date range" };
+    const pdf = await generateFullReport(patientId, from, to, rate, include);
+    if (!pdf) return { ok: false, error: "Patient not found" };
+
+    const supabase = createClient();
+    const path = `${patientId}/full-${from}_${to}-${Date.now()}.pdf`;
+    const { error: upErr } = await supabase.storage
+      .from("reports")
+      .upload(path, pdf.buffer, { contentType: "application/pdf", upsert: true });
+    if (upErr) return { ok: false, error: upErr.message };
+
+    const { error: insErr } = await supabase.from("shared_reports").insert({
+      patient_id: patientId,
+      title: `Full report ${from} to ${to}`,
+      type: "period_report",
+      file_path: path,
+      is_shared: true,
+      created_by: session.userId,
+    });
+    if (insErr) return { ok: false, error: insErr.message };
+
+    const { data: patient } = await supabase
+      .from("patients")
+      .select("profile_id, email, full_name")
+      .eq("id", patientId)
+      .maybeSingle();
+    if (patient?.profile_id) {
+      await notifyUser(supabase, {
+        recipientId: patient.profile_id,
+        type: "system",
+        title: "A new report was shared with you",
+        body: "Khushboo shared your full treatment report. Open My Progress to download it.",
+        link: "/portal/progress",
+      });
+    }
+    if (patient?.email) {
+      await sendEmail({
+        to: patient.email,
+        subject: "Your full physiotherapy report",
+        html: `<p>Hi ${patient.full_name},</p><p>Khushboo has shared your full physiotherapy report for ${from} to ${to} — bill, sessions, assessments and summary. It's attached to this email, and also available under <strong>My Progress</strong> in your portal.</p>`,
+        attachments: [{ filename: pdf.filename, content: pdf.buffer.toString("base64") }],
+      });
+    }
+
+    revalidatePath(`/admin/patients/${patientId}`);
+    revalidatePath("/admin/reports");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: (e as Error).message };

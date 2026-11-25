@@ -5,9 +5,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
-import { PdfActions } from "@/components/shared/pdf-actions";
 import { PeriodFilter } from "@/components/admin/period-filter";
-import { ShareSummaryButton } from "@/components/admin/share-summary-button";
 import { PeriodReportDialog } from "@/components/admin/period-report-dialog";
 import { initials } from "@/lib/utils";
 import type { Patient } from "@/lib/supabase/database.types";
@@ -176,14 +174,12 @@ export default async function ReportsPage({
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 pl-12 sm:pl-0">
-                      <PdfActions
-                        url={`/admin/patients/${p.id}/summary/pdf`}
-                        filename={`summary-${p.patient_code ?? "patient"}.pdf`}
-                        title={`Treatment summary — ${p.full_name}`}
-                        downloadLabel="Summary"
+                      <PeriodReportDialog
+                        patientId={p.id}
+                        defaultRate={p.day_rate}
+                        label="Report"
+                        variant="default"
                       />
-                      <PeriodReportDialog patientId={p.id} defaultRate={p.day_rate} />
-                      <ShareSummaryButton patientId={p.id} />
                       <Button asChild variant="ghost" size="sm">
                         <Link href={`/admin/patients/${p.id}`}>
                           Profile <ArrowRight className="h-4 w-4" />

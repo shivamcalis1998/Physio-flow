@@ -2,8 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { FileBarChart, Share2, Loader2 } from "lucide-react";
-import { PdfActions } from "@/components/shared/pdf-actions";
+import { Download, Share2, Send, Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -11,14 +10,17 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "@/components/ui/sonner";
-import { sharePeriodReport } from "@/lib/actions/reports";
+import { shareFullReport } from "@/lib/actions/reports";
+import { downloadPdf, sharePdf } from "@/lib/pdf/client";
+
+type Mode = "download" | "share" | "patient";
 
 function firstOfMonth() {
   const d = new Date();
@@ -28,95 +30,184 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
+const SECTIONS = [
+  { key: "bill", label: "Bill", hint: "Charges, billable days & total" },
+  { key: "assessment", label: "Assessment", hint: "Body-map pain assessments" },
+  { key: "summary", label: "Summary", hint: "Overview, sessions & progress" },
+] as const;
+
+const MODE_META: Record<Mode, { title: string; confirm: string }> = {
+  download: { title: "Download report", confirm: "Download PDF" },
+  share: { title: "Share report", confirm: "Share" },
+  patient: { title: "Share with patient", confirm: "Send to patient" },
+};
+
 export function PeriodReportDialog({
   patientId,
   defaultRate,
-  label = "Period report",
-  variant = "outline",
+  variant = "default",
 }: {
   patientId: string;
   defaultRate: number | null;
+  /** kept for call-site compatibility; the first button uses it */
   label?: string;
   variant?: React.ComponentProps<typeof Button>["variant"];
 }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
+  const [mode, setMode] = React.useState<Mode>("download");
   const [from, setFrom] = React.useState(firstOfMonth());
   const [to, setTo] = React.useState(today());
   const [rate, setRate] = React.useState(defaultRate != null ? String(defaultRate) : "");
-  const [sharing, setSharing] = React.useState(false);
+  const [inc, setInc] = React.useState({ bill: true, assessment: true, summary: true });
+  const [busy, setBusy] = React.useState(false);
 
   const rateNum = Number(rate) || 0;
-  const query = `from=${from}&to=${to}&rate=${rateNum}`;
+  const chosen = (Object.keys(inc) as (keyof typeof inc)[]).filter((k) => inc[k]);
+  const query = `from=${from}&to=${to}&rate=${rateNum}&inc=${chosen.join(",")}`;
+  const url = `/admin/patients/${patientId}/full-report/pdf?${query}`;
+  const filename = `report_${from}_to_${to}.pdf`;
+  const shareText = "Here is your physiotherapy report.";
 
-  async function onShare() {
-    setSharing(true);
-    const res = await sharePeriodReport(patientId, from, to, rateNum);
-    setSharing(false);
-    if (!res.ok) return toast.error(res.error ?? "Could not share");
-    toast.success("Report shared with the patient");
-    setOpen(false);
-    router.refresh();
+  function start(m: Mode) {
+    setMode(m);
+    setOpen(true);
+  }
+
+  async function run() {
+    if (chosen.length === 0) {
+      toast.error("Pick at least one section to include.");
+      return;
+    }
+    setBusy(true);
+    try {
+      if (mode === "download") {
+        await downloadPdf(url, filename);
+        setOpen(false);
+      } else if (mode === "share") {
+        const how = await sharePdf(url, filename, "Physiotherapy report", shareText);
+        if (how === "downloaded") {
+          toast.success("PDF saved — attach it in WhatsApp or email to share.");
+        }
+        setOpen(false);
+      } else {
+        const res = await shareFullReport(patientId, from, to, rateNum, inc);
+        if (!res.ok) {
+          toast.error(res.error ?? "Could not share");
+          return;
+        }
+        toast.success("Report shared with the patient");
+        setOpen(false);
+        router.refresh();
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") {
+        toast.error((e as Error).message || "Something went wrong");
+      }
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant={variant} size="sm">
-          <FileBarChart className="h-4 w-4" /> {label}
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant={variant} size="sm" onClick={() => start("download")}>
+          <Download className="h-4 w-4" /> Download
         </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Treatment &amp; billing report</DialogTitle>
-          <DialogDescription>
-            Pick a date range (e.g. a month). The report lists days covered, exercises and the
-            payment total (completed days × rate).
-          </DialogDescription>
-        </DialogHeader>
+        <Button variant="outline" size="sm" onClick={() => start("share")}>
+          <Share2 className="h-4 w-4" /> Share
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => start("patient")}>
+          <Send className="h-4 w-4" /> Share with patient
+        </Button>
+      </div>
 
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label>From</Label>
-              <DatePicker value={from} onChange={setFrom} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>To</Label>
-              <DatePicker value={to} onChange={setTo} min={from} />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="rate">Charge per day (₹)</Label>
-            <Input
-              id="rate"
-              type="number"
-              min={0}
-              step="any"
-              placeholder="e.g. 500"
-              value={rate}
-              onChange={(e) => setRate(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">
-              Total bills <strong>completed</strong> days at this rate. Saved per patient when you
-              edit their details.
-            </p>
-          </div>
-        </div>
+      <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{MODE_META[mode].title}</DialogTitle>
+            <DialogDescription>
+              Set the date range and pick which sections to include. The daily charge applies only
+              when the bill is included.
+            </DialogDescription>
+          </DialogHeader>
 
-        <DialogFooter className="gap-2 sm:justify-between">
-          <PdfActions
-            url={`/admin/patients/${patientId}/period-report/pdf?${query}`}
-            filename={`billing-report_${from}_to_${to}.pdf`}
-            title="Treatment & billing report"
-            shareText="Here is your physiotherapy treatment & billing report."
-          />
-          <Button onClick={onShare} disabled={sharing}>
-            {sharing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
-            Share with patient
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <div className="space-y-4">
+            {/* Date range — always shown; filters every section below. */}
+            <div className="space-y-1.5">
+              <Label>Date range</Label>
+              <div className="grid grid-cols-2 gap-4">
+                <DatePicker value={from} onChange={setFrom} />
+                <DatePicker value={to} onChange={setTo} min={from} />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Bill, assessments and summary all use this range.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Include in the PDF</Label>
+              <div className="space-y-1.5">
+                {SECTIONS.map((s) => (
+                  <label
+                    key={s.key}
+                    className="flex cursor-pointer items-center gap-3 rounded-lg border border-border p-2.5"
+                  >
+                    <Checkbox
+                      checked={inc[s.key]}
+                      onCheckedChange={(v) =>
+                        setInc((prev) => ({ ...prev, [s.key]: v === true }))
+                      }
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium">{s.label}</span>
+                      <span className="block text-xs text-muted-foreground">{s.hint}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Charge — only relevant when the Bill is included. */}
+            {inc.bill ? (
+              <div className="space-y-1.5 rounded-lg border border-primary/30 bg-primary/5 p-3">
+                <Label htmlFor="rate">Charge per day (₹)</Label>
+                <Input
+                  id="rate"
+                  type="number"
+                  min={0}
+                  step="any"
+                  placeholder="e.g. 500"
+                  value={rate}
+                  onChange={(e) => setRate(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Bills completed days in the selected range at this rate.
+                </p>
+              </div>
+            ) : null}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button onClick={run} disabled={busy || chosen.length === 0}>
+              {busy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : mode === "download" ? (
+                <Download className="h-4 w-4" />
+              ) : mode === "patient" ? (
+                <Send className="h-4 w-4" />
+              ) : (
+                <Share2 className="h-4 w-4" />
+              )}
+              {MODE_META[mode].confirm}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

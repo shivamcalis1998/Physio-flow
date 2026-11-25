@@ -33,7 +33,6 @@ import {
 } from "@/components/anatomy/patient-body-map";
 import { NewAppointmentButton } from "@/components/admin/new-appointment-button";
 import { AppointmentRow } from "@/components/admin/appointment-row";
-import { ShareSummaryButton } from "@/components/admin/share-summary-button";
 import { PeriodReportDialog } from "@/components/admin/period-report-dialog";
 import { PersonAvatar } from "@/components/shared/person-avatar";
 import {
@@ -386,9 +385,8 @@ export default async function PatientProfilePage({ params }: { params: { id: str
               <CardTitle className="flex items-center gap-2">
                 <Activity className="h-4 w-4 text-primary" /> Recovery tracking
               </CardTitle>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <PeriodReportDialog patientId={p.id} defaultRate={p.day_rate} />
-                <ShareSummaryButton patientId={p.id} />
               </div>
             </CardHeader>
             <CardContent>
