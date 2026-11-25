@@ -202,10 +202,18 @@ export function AnatomyExplorer({
       : "front"
   );
   const [resetToken, setResetToken] = useState(0);
-  const [preset, setPreset] = useState<LayerPreset>("muscles");
   const [{ layers, xray }, setLayerState] = useState(() => presetToLayers("muscles"));
-  const [isolate, setIsolate] = useState(false);
-  const [isolateRegion, setIsolateRegion] = useState(false);
+  // Isolation is a SNAPSHOT: pressing isolate freezes the exact set of ids to
+  // show. It no longer tracks the live selection, so selecting / deselecting
+  // other parts afterwards can't make the isolation drift or disappear.
+  const [isolatedIds, setIsolatedIds] = useState<string[] | null>(null);
+  const [isolateMode, setIsolateMode] = useState<"structure" | "region" | null>(null);
+  const isolate = isolateMode === "structure";
+  const isolateRegion = isolateMode === "region";
+  const clearIsolation = useCallback(() => {
+    setIsolateMode(null);
+    setIsolatedIds(null);
+  }, []);
   const [showConnective, setShowConnective] = useState(false);
   const [query, setQuery] = useState("");
   const [kinds, setKinds] = useState<StructureKind[]>([]);
@@ -229,54 +237,76 @@ export function AnatomyExplorer({
   const curated = selected?.curatedId ? STRUCTURE_BY_ID[selected.curatedId] ?? null : null;
 
   const applyPreset = useCallback((p: LayerPreset) => {
-    setPreset(p);
-    setLayerState(presetToLayers(p));
+    // Layer presets set which SYSTEMS show; X-ray is an independent modifier, so
+    // we keep the current xray state (the preset and the X-ray toggle coordinate
+    // instead of overriding each other).
+    setLayerState((s) => ({ layers: presetToLayers(p).layers, xray: s.xray }));
     // A preset is a "show this view of the WHOLE body" action — clear any active
     // isolation (otherwise e.g. "Full body" stays isolated to a picked region and
     // only shows a few fragments) and reframe the camera to the full model.
-    setIsolate(false);
-    setIsolateRegion(false);
+    clearIsolation();
     setResetToken((t) => t + 1);
-  }, []);
+  }, [clearIsolation]);
 
   const applyLayerFilter = useCallback((f: LayerFilter) => {
-    setLayerState({
+    // Keep xray as-is so "Muscles + X-ray" etc. stays coordinated.
+    setLayerState((s) => ({
       layers: {
         muscles: f === "muscles" || f === "all",
         skeleton: f === "bones" || f === "all",
         joints: f === "joints" || f === "all",
         skin: false,
       },
-      xray: false,
-    });
+      xray: s.xray,
+    }));
   }, []);
 
   const toggleLayer = useCallback((id: AnatomyLayer) => {
     setLayerState((s) => ({ ...s, layers: { ...s.layers, [id]: !s.layers[id] } }));
   }, []);
 
+  // X-ray is a pure modifier — toggling it never changes which systems are on.
+  const toggleXray = useCallback(() => {
+    setLayerState((s) => ({ ...s, xray: !s.xray }));
+  }, []);
+
+  // The active layer preset is DERIVED from the real layer state, so the preset
+  // chips, the top Muscles/Bones/Joints/All filter and the layer toggles always
+  // agree instead of drifting out of sync.
+  const activePreset: LayerPreset | null = useMemo(() => {
+    const { muscles, skeleton, joints, skin } = layers;
+    if (muscles && skeleton && joints && skin) return "full";
+    if (muscles && skeleton && !joints && !skin) return "muscles-skeleton";
+    if (muscles && !skeleton && !joints && !skin) return "muscles";
+    if (skeleton && !muscles && !joints && !skin) return "skeleton";
+    return null;
+  }, [layers]);
+
   const selectStructure = useCallback(
     (id: string | null, focus = false) => {
       setSelectedId(id);
       if (!id) return;
       const kind = resolvedById.get(id)?.kind ?? STRUCTURE_BY_ID[id]?.kind;
-      // Switch the model to the selected structure's own layer: a bone shows the
-      // skeleton view, a muscle the muscles view, a joint the joints view.
-      if (kind) {
-        setLayerState((st) => ({
-          ...st,
-          layers: {
-            muscles: kind === "muscle",
-            skeleton: kind === "bone",
-            joints: kind === "joint",
-            skin: false,
-          },
-        }));
+      // Only when picking from the LIST (focus) do we make sure the structure's
+      // own layer is visible — and we ADD it, never hide the others. Clicking a
+      // part on the model changes nothing (it's already visible), so the view no
+      // longer suddenly flips to one system.
+      if (kind && focus) {
+        const layerKey: AnatomyLayer =
+          kind === "muscle" ? "muscles" : kind === "bone" ? "skeleton" : "joints";
+        setLayerState((st) =>
+          st.layers[layerKey]
+            ? st
+            : { ...st, layers: { ...st.layers, [layerKey]: true } }
+        );
       }
-      // Fly the camera to the structure.
-      if (focus) setFocusToken((t) => t + 1);
+      // Fly the camera to the structure ONLY when not isolating. While a region
+      // is isolated, selecting a part just highlights it (shows the click effect)
+      // and KEEPS the current framing — so clicking a part can't make the view
+      // jump or drop. To zoom into one part, the user presses "Isolate this".
+      if (focus && !isolateMode) setFocusToken((t) => t + 1);
     },
-    [resolvedById]
+    [resolvedById, isolateMode]
   );
 
   const pickFromList = useCallback(
@@ -294,8 +324,7 @@ export function AnatomyExplorer({
     // isolation from a PREVIOUS region/structure, so the "Isolate …" button and
     // detail panel follow the NEW region instead of the stale old part.
     setSelectedId(null);
-    setIsolate(false);
-    setIsolateRegion(false);
+    clearIsolation();
     // A body region spans muscles, bones AND joints — show every layer so the
     // whole region is visible and highlighted, not just the muscles.
     setLayerState({
@@ -305,7 +334,7 @@ export function AnatomyExplorer({
     const meta = REGIONS.find((r) => r.id === region);
     setView(meta?.side === "back" ? "back" : "front");
     setResetToken((t) => t + 1);
-  }, []);
+  }, [clearIsolation]);
 
   // Structures in any selected region (for the model's region highlight).
   const regionHighlightIds = useMemo(
@@ -333,11 +362,32 @@ export function AnatomyExplorer({
     ? REGION_LABEL[regions[0]] ?? "region"
     : "regions";
 
-  const isolateIds = isolate && selectedId
-    ? [selectedId]
-    : isolateRegion && isolateRegionIds.length
-    ? isolateRegionIds
-    : null;
+  // What the canvas isolates = the frozen snapshot (never the live selection).
+  const isolateIds = isolatedIds;
+
+  // Isolate just the selected structure (toggles off if it's already the lone
+  // isolated part; otherwise snapshots the current selection).
+  const isolateThis = useCallback(() => {
+    if (!selectedId) return;
+    const sameOne =
+      isolateMode === "structure" && isolatedIds?.length === 1 && isolatedIds[0] === selectedId;
+    if (sameOne) clearIsolation();
+    else {
+      setIsolateMode("structure");
+      setIsolatedIds([selectedId]);
+    }
+    setFitToken((t) => t + 1);
+  }, [selectedId, isolateMode, isolatedIds, clearIsolation]);
+
+  // Isolate the whole region (snapshot of the region's ids), or show all again.
+  const isolateTheRegion = useCallback(() => {
+    if (isolateMode === "region") clearIsolation();
+    else if (isolateRegionIds.length) {
+      setIsolateMode("region");
+      setIsolatedIds(isolateRegionIds);
+    }
+    setFitToken((t) => t + 1);
+  }, [isolateMode, isolateRegionIds, clearIsolation]);
 
   const results = useMemo(() => {
     let r = searchResolved(resolved, query);
@@ -365,8 +415,7 @@ export function AnatomyExplorer({
     setQuery("");
     // Reset selection + isolation so returning to the region list starts clean.
     setSelectedId(null);
-    setIsolate(false);
-    setIsolateRegion(false);
+    clearIsolation();
   };
 
   // Patient "condition" — structures picked on the 3D model, saved to the body map.
@@ -494,11 +543,7 @@ export function AnatomyExplorer({
                 size="sm"
                 variant={isolateRegion ? "default" : "outline"}
                 className="w-full"
-                onClick={() => {
-                  setIsolate(false);
-                  setIsolateRegion((s) => !s);
-                  setFitToken((t) => t + 1);
-                }}
+                onClick={isolateTheRegion}
               >
                 <Focus className="h-4 w-4" />{" "}
                 {isolateRegion ? "Show all" : `Isolate ${isolateRegionLabel}`}
@@ -562,14 +607,19 @@ export function AnatomyExplorer({
         <div className="flex items-center justify-between gap-2 border-b border-border px-2 py-1.5">
           <div className="flex gap-0.5 overflow-x-auto rounded-full border border-border p-0.5 text-xs [&::-webkit-scrollbar]:hidden">
             {LAYER_FILTERS.map(([f, label]) => {
+              // Derived from the SAME layer state as the presets & toggles, so
+              // every control agrees. Skin is part of that truth: with Full body
+              // (skin on) none of these single filters light up — "Full body"
+              // owns that state instead, so two controls never conflict.
+              const { muscles, skeleton, joints, skin } = layers;
               const active =
                 f === "all"
-                  ? layers.muscles && layers.skeleton && layers.joints
+                  ? muscles && skeleton && joints && !skin
                   : f === "muscles"
-                  ? layers.muscles && !layers.skeleton && !layers.joints
+                  ? muscles && !skeleton && !joints && !skin
                   : f === "bones"
-                  ? layers.skeleton && !layers.muscles && !layers.joints
-                  : layers.joints && !layers.muscles && !layers.skeleton;
+                  ? skeleton && !muscles && !joints && !skin
+                  : joints && !muscles && !skeleton && !skin;
               return (
                 <button
                   key={f}
@@ -635,7 +685,7 @@ export function AnatomyExplorer({
             </button>
             <button
               type="button"
-              onClick={() => applyPreset(xray ? "muscles-skeleton" : "xray")}
+              onClick={toggleXray}
               aria-label="Toggle X-ray"
               className={cn(
                 "rounded-full p-1.5 transition-colors",
@@ -647,17 +697,20 @@ export function AnatomyExplorer({
             <button
               type="button"
               onClick={() => {
-                setIsolateRegion(false);
-                setIsolate((s) => !s);
-                setFitToken((t) => t + 1);
+                // Always offers a way OUT of isolation (even after deselecting),
+                // otherwise isolate the current selection.
+                if (isolatedIds) {
+                  clearIsolation();
+                  setFitToken((t) => t + 1);
+                } else {
+                  isolateThis();
+                }
               }}
-              aria-label="Isolate selected"
-              disabled={!selectedId}
+              aria-label={isolatedIds ? "Show all" : "Isolate selected"}
+              disabled={!selectedId && !isolatedIds}
               className={cn(
                 "rounded-full p-1.5 transition-colors disabled:opacity-40",
-                (isolate && selectedId) || isolateRegion
-                  ? "bg-primary text-primary-foreground"
-                  : "hover:bg-accent"
+                isolatedIds ? "bg-primary text-primary-foreground" : "hover:bg-accent"
               )}
             >
               <Focus className="h-4 w-4" />
@@ -682,6 +735,7 @@ export function AnatomyExplorer({
             showConnective={showConnective}
             xray={xray}
             isolateStructureIds={isolateIds}
+            isolateSingle={isolateMode === "structure"}
             selectedStructureId={selectedId}
             highlightStructureIds={[...regionHighlightIds, ...pinned.map((p) => p.id)]}
             focusStructureId={selectedId}
@@ -718,11 +772,7 @@ export function AnatomyExplorer({
               size="sm"
               variant={isolate ? "default" : "outline"}
               className="flex-1"
-              onClick={() => {
-                setIsolateRegion(false);
-                setIsolate((s) => !s);
-                setFitToken((t) => t + 1);
-              }}
+              onClick={isolateThis}
             >
               <Focus className="h-4 w-4" /> {isolate ? "Show all" : "Isolate this"}
             </Button>
@@ -732,11 +782,7 @@ export function AnatomyExplorer({
               size="sm"
               variant={isolateRegion ? "default" : "outline"}
               className="flex-1"
-              onClick={() => {
-                setIsolate(false);
-                setIsolateRegion((s) => !s);
-                setFitToken((t) => t + 1);
-              }}
+              onClick={isolateTheRegion}
             >
               <Focus className="h-4 w-4" />{" "}
               {isolateRegion ? "Show all" : `Isolate ${isolateRegionLabel}`}
@@ -796,21 +842,27 @@ export function AnatomyExplorer({
             <Layers className="h-4 w-4 text-primary" /> Layers & presets
           </p>
           <div className="mb-3 flex flex-wrap gap-1.5">
-            {PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => applyPreset(p.id)}
-                className={cn(
-                  "rounded-full border px-2.5 py-1 text-xs transition-colors",
-                  preset === p.id
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border text-muted-foreground hover:bg-accent"
-                )}
-              >
-                {p.label}
-              </button>
-            ))}
+            {PRESETS.map((p) => {
+              // X-ray is an independent modifier (its own on/off), so it can be
+              // active AT THE SAME TIME as a layer preset — e.g. Muscles + X-ray.
+              const isXray = p.id === "xray";
+              const active = isXray ? xray : activePreset === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => (isXray ? toggleXray() : applyPreset(p.id))}
+                  className={cn(
+                    "rounded-full border px-2.5 py-1 text-xs transition-colors",
+                    active
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border text-muted-foreground hover:bg-accent"
+                  )}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
           </div>
           <div className="space-y-1">
             {LAYER_ROWS.map((row) => {
@@ -869,11 +921,7 @@ export function AnatomyExplorer({
                 size="sm"
                 variant={isolate ? "default" : "outline"}
                 className="flex-1"
-                onClick={() => {
-                  setIsolateRegion(false);
-                  setIsolate((s) => !s);
-                  setFitToken((t) => t + 1);
-                }}
+                onClick={isolateThis}
               >
                 <Focus className="h-4 w-4" /> {isolate ? "Show all" : "Isolate this"}
               </Button>
@@ -882,11 +930,7 @@ export function AnatomyExplorer({
                   size="sm"
                   variant={isolateRegion ? "default" : "outline"}
                   className="flex-1"
-                  onClick={() => {
-                    setIsolate(false);
-                    setIsolateRegion((s) => !s);
-                    setFocusToken((t) => t + 1);
-                  }}
+                  onClick={isolateTheRegion}
                 >
                   <Focus className="h-4 w-4" />{" "}
                   {isolateRegion ? "Show all" : `Isolate ${isolateRegionLabel}`}

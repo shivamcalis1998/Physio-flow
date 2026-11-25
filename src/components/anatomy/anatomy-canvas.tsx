@@ -89,6 +89,8 @@ interface SystemProps {
   xray: boolean;
   isolateSet: Set<string> | null;
   isolateKey: string;
+  /** True only when ONE structure is isolated — then its selection glow is off. */
+  isolateSingle: boolean;
   selectedStructureId: string | null;
   highlightKey: string;
   highlightSet: Set<string>;
@@ -114,6 +116,7 @@ function SystemModel({
   xray,
   isolateSet,
   isolateKey,
+  isolateSingle,
   selectedStructureId,
   highlightKey,
   highlightSet,
@@ -124,8 +127,6 @@ function SystemModel({
   const { scene } = useGLTF(def.url, DRACO_PATH);
   const hlColor = LAYER_COLOR[def.layer] ?? LAYER_COLOR.skeleton;
   const selColor = SELECT_COLOR[def.layer] ?? SELECT_COLOR.skeleton;
-  // While isolating, nothing should light up (not even on hover) — natural only.
-  const isolating = !!(isolateSet && isolateSet.size);
 
   const { root, meshes } = useMemo(() => {
     const root = scene.clone(true);
@@ -177,15 +178,16 @@ function SystemModel({
 
   // Heavy pass: runs ONLY when visibility/selection/xray change (never on hover).
   useEffect(() => {
-    // When isolating, the chosen structure(s) are already the only thing on
-    // screen — so show their NATURAL anatomy colour with NO highlight glow
-    // (no red/amber/blue/green wash). Highlight exists only to find a part among
-    // many; it's pointless (and distorts the colour) once isolated.
+    // While isolating, DON'T auto-wash the parts with the region/hover highlight
+    // (no blue/green/amber tint) — show their natural anatomy colour. A click
+    // still highlights the chosen structure (the one deliberate effect), and
+    // clicking empty space removes it.
     const isolating = !!(isolateSet && isolateSet.size);
     for (const m of meshes) {
       const mat = m.mesh.material as THREE.MeshStandardMaterial;
       const selected = selectedStructureId != null && m.structureId === selectedStructureId;
-      const inRegion = m.structureId != null && highlightSet.has(m.structureId);
+      // Region wash is an AUTOMATIC highlight — suppress it while isolating.
+      const inRegion = !isolating && m.structureId != null && highlightSet.has(m.structureId);
 
       let visible = layerVisible;
       if (m.connective && !showConnective) visible = false;
@@ -195,13 +197,12 @@ function SystemModel({
         visible = visible && !!m.structureId && isolateSet!.has(m.structureId);
       m.mesh.visible = visible;
 
-      if (isolating) {
-        // Isolated → natural colour, no glow.
-        setEmissive(m.mesh, BLACK, 0);
-        m.mesh.userData.hl = "none";
-      } else if (selected) {
-        // The clicked structure glows its selection colour (muscle red, bone/
-        // joint white) so it is unmistakable even inside a same-coloured region.
+      if (selected && !isolateSingle) {
+        // Clicked structure glows its selection colour. This STILL shows when a
+        // whole region is isolated (click effect on a part inside it). It's only
+        // skipped when a SINGLE part is isolated — then it shows its natural
+        // colour (no click effect), still selected (data panel shows), and hover
+        // can briefly highlight it (hl stays "none").
         setEmissive(m.mesh, selColor, 2.2);
         m.mesh.userData.hl = "sel";
       } else if (inRegion) {
@@ -222,7 +223,7 @@ function SystemModel({
         mat.depthWrite = true;
       }
     }
-  }, [meshes, layerVisible, showConnective, xray, isolateKey, selectedStructureId, highlightKey, hlColor]);
+  }, [meshes, layerVisible, showConnective, xray, isolateKey, isolateSingle, selectedStructureId, highlightKey, hlColor]);
 
   return (
     <primitive
@@ -239,9 +240,9 @@ function SystemModel({
         e.stopPropagation();
         const obj = e.object as THREE.Mesh;
         const id = obj?.userData?.structureId ?? null;
-        // Only hover-highlight meshes that aren't already selected/region-lit —
-        // and never while isolating (isolated parts stay their natural colour).
-        if (!isolating && id && obj.userData?.hl === "none") setEmissive(obj, HOVER, 0.65);
+        // Hover-highlight the mesh under the cursor (works while isolating too),
+        // as long as it isn't already selected/region-lit.
+        if (id && obj.userData?.hl === "none") setEmissive(obj, HOVER, 0.65);
         onHover(id);
       }}
       onPointerOut={(e: any) => {
@@ -388,11 +389,31 @@ function Rig({
   useFrame(() => {
     if (!active.current) return;
     camera.position.lerp(posTarget.current, 0.15);
-    if (controls.current) {
-      controls.current.target.lerp(lookTarget.current, 0.15);
-      controls.current.update();
+    const c = controls.current;
+    if (c) {
+      c.target.lerp(lookTarget.current, 0.15);
+      c.update();
     }
-    if (camera.position.distanceTo(posTarget.current) < 0.015) active.current = false;
+    // Finish ONLY when BOTH the camera position AND the look-target have arrived.
+    // (The target often has further to travel; stopping on the camera alone left
+    // it aimed above the part, dropping the framed content toward the bottom.)
+    const camDone = camera.position.distanceTo(posTarget.current) < 0.01;
+    const tgtDone = !c || c.target.distanceTo(lookTarget.current) < 0.01;
+    if (camDone && tgtDone) {
+      // Snap to the exact framing so the content ends perfectly centred.
+      camera.position.copy(posTarget.current);
+      if (c) {
+        c.target.copy(lookTarget.current);
+        // Momentarily disable damping for this update so OrbitControls ZEROES its
+        // residual pan/rotate velocity — otherwise that leftover motion keeps
+        // nudging the target afterwards and the centred part drifts back down.
+        const damp = c.enableDamping;
+        c.enableDamping = false;
+        c.update();
+        c.enableDamping = damp;
+      }
+      active.current = false;
+    }
   });
 
   return <group ref={group}>{children}</group>;
@@ -642,6 +663,8 @@ export interface AnatomyCanvasProps {
   xray: boolean;
   /** Isolate to one or more structures (region, single part, or a mix). */
   isolateStructureIds?: string[] | null;
+  /** True when exactly one structure is isolated (suppresses its click glow). */
+  isolateSingle?: boolean;
   selectedStructureId: string | null;
   highlightStructureIds?: string[];
   focusStructureId?: string | null;
@@ -688,6 +711,7 @@ export function AnatomyCanvas({
   showConnective = false,
   xray,
   isolateStructureIds,
+  isolateSingle = false,
   selectedStructureId,
   highlightStructureIds,
   focusStructureId,
@@ -789,7 +813,12 @@ export function AnatomyCanvas({
         camera={{ position: [0, 0, 3.4], fov: 45, near: 0.01, far: 100 }}
         dpr={[1, 1.75]}
         gl={{ antialias: true, powerPreference: "high-performance" }}
-        onPointerMissed={() => onSelect(null)}
+        onPointerMissed={() => {
+          // While isolating, the view is sparse — empty-space clicks (and the
+          // release of an orbit drag) must NOT clear the selection, or the part
+          // appears to deselect itself. Outside isolation, click-away deselects.
+          if (!isolateStructureIds || isolateStructureIds.length === 0) onSelect(null);
+        }}
         className="!touch-none"
       >
         <color attach="background" args={["#f4f1e8"]} />
@@ -831,6 +860,7 @@ export function AnatomyCanvas({
                 xray={xray}
                 isolateSet={isolateSet}
                 isolateKey={isolateKey}
+                isolateSingle={isolateSingle}
                 selectedStructureId={selectedStructureId}
                 highlightKey={highlightKey}
                 highlightSet={highlightSet}
