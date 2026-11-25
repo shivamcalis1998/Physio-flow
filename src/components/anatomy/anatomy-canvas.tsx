@@ -48,6 +48,18 @@ const LAYER_COLOR: Record<AnatomyLayer, THREE.Color> = {
   skin: new THREE.Color("#1d4ed8"),
 };
 const HOVER = new THREE.Color("#38bdf8"); // light cyan — hover
+// Bright white glow for the one SELECTED structure. A distinct, near-white
+// emphasis pops out of any coloured region wash (amber/blue/purple) by
+// brightness + desaturation — so it's unmistakable, and colour-blind safe.
+// Colour for the one SELECTED structure, per layer. It must pop out of that
+// layer's region wash: muscles glow RED (vs the amber region wash); bone/joint
+// glow white (vs their blue/purple wash) — all distinct by hue + brightness.
+const SELECT_COLOR: Record<AnatomyLayer, THREE.Color> = {
+  muscles: new THREE.Color("#ff2d2d"), // red — pops off the amber muscle wash
+  skeleton: new THREE.Color("#ff9500"), // orange — pops off the blue bone wash
+  joints: new THREE.Color("#ff9500"), // orange — pops off the purple joint wash
+  skin: new THREE.Color("#ff9500"),
+};
 const BLACK = new THREE.Color("#000000");
 
 /**
@@ -105,6 +117,7 @@ function SystemModel({
 }: SystemProps) {
   const { scene } = useGLTF(def.url, DRACO_PATH);
   const hlColor = LAYER_COLOR[def.layer] ?? LAYER_COLOR.skeleton;
+  const selColor = SELECT_COLOR[def.layer] ?? SELECT_COLOR.skeleton;
 
   const { root, meshes } = useMemo(() => {
     const root = scene.clone(true);
@@ -167,10 +180,12 @@ function SystemModel({
       m.mesh.visible = visible;
 
       if (selected) {
-        setEmissive(m.mesh, hlColor, 1.3);
+        // The clicked structure glows its selection colour (muscle red, bone/
+        // joint white) so it is unmistakable even inside a same-coloured region.
+        setEmissive(m.mesh, selColor, 2.2);
         m.mesh.userData.hl = "sel";
       } else if (inRegion) {
-        setEmissive(m.mesh, hlColor, 0.95);
+        setEmissive(m.mesh, hlColor, 0.4);
         m.mesh.userData.hl = "region";
       } else {
         setEmissive(m.mesh, BLACK, 0);
@@ -212,8 +227,8 @@ function SystemModel({
         const obj = e.object as THREE.Mesh;
         if (obj) {
           const hl = obj.userData?.hl;
-          if (hl === "sel") setEmissive(obj, hlColor, 1.3);
-          else if (hl === "region") setEmissive(obj, hlColor, 0.95);
+          if (hl === "sel") setEmissive(obj, selColor, 2.2);
+          else if (hl === "region") setEmissive(obj, hlColor, 0.4);
           else setEmissive(obj, BLACK, 0);
         }
         onHover(null);

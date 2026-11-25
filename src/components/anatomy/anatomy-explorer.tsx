@@ -250,13 +250,19 @@ export function AnatomyExplorer({
       setSelectedId(id);
       if (!id) return;
       const kind = resolvedById.get(id)?.kind ?? STRUCTURE_BY_ID[id]?.kind;
-      // Make sure the right layer is visible so the selection is seen.
-      setLayerState((st) => {
-        const next = { ...st.layers };
-        if (kind === "bone") next.skeleton = true;
-        if (kind === "muscle") next.muscles = true;
-        return { ...st, layers: next };
-      });
+      // Switch the model to the selected structure's own layer: a bone shows the
+      // skeleton view, a muscle the muscles view, a joint the joints view.
+      if (kind) {
+        setLayerState((st) => ({
+          ...st,
+          layers: {
+            muscles: kind === "muscle",
+            skeleton: kind === "bone",
+            joints: kind === "joint",
+            skin: false,
+          },
+        }));
+      }
       // Fly the camera to the structure.
       if (focus) setFocusToken((t) => t + 1);
     },
@@ -274,6 +280,12 @@ export function AnatomyExplorer({
     setRegions((prev) =>
       prev.includes(region) ? prev.filter((r) => r !== region) : [...prev, region]
     );
+    // A body region spans muscles, bones AND joints — show every layer so the
+    // whole region is visible and highlighted, not just the muscles.
+    setLayerState({
+      layers: { muscles: true, skeleton: true, joints: true, skin: false },
+      xray: false,
+    });
     const meta = REGIONS.find((r) => r.id === region);
     setView(meta?.side === "back" ? "back" : "front");
     setResetToken((t) => t + 1);
