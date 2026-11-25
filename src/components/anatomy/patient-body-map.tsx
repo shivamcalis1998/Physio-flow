@@ -298,7 +298,7 @@ export function PatientBodyMap({
               resetToken={resetToken}
               visibleLayers={layers}
               xray={false}
-              isolateStructureId={null}
+              isolateStructureIds={null}
               selectedStructureId={null}
               highlightStructureIds={highlightIds}
               annotations={annotations}

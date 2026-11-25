@@ -35,6 +35,7 @@ import {
 } from "./structure-detail";
 import {
   REGIONS,
+  REGION_LABEL,
   STRUCTURES,
   STRUCTURE_BY_ID,
   structuresInRegion,
@@ -204,6 +205,7 @@ export function AnatomyExplorer({
   const [preset, setPreset] = useState<LayerPreset>("muscles");
   const [{ layers, xray }, setLayerState] = useState(() => presetToLayers("muscles"));
   const [isolate, setIsolate] = useState(false);
+  const [isolateRegion, setIsolateRegion] = useState(false);
   const [showConnective, setShowConnective] = useState(false);
   const [query, setQuery] = useState("");
   const [kinds, setKinds] = useState<StructureKind[]>([]);
@@ -212,6 +214,8 @@ export function AnatomyExplorer({
   );
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [focusToken, setFocusToken] = useState(0);
+  // Bumped whenever isolation changes, so the camera re-frames to what's visible.
+  const [fitToken, setFitToken] = useState(0);
   const [counts, setCounts] = useState<Record<AnatomyLayer, number> | null>(null);
   const [partCount, setPartCount] = useState<number | null>(null);
   const [modelMissing, setModelMissing] = useState(false);
@@ -227,6 +231,12 @@ export function AnatomyExplorer({
   const applyPreset = useCallback((p: LayerPreset) => {
     setPreset(p);
     setLayerState(presetToLayers(p));
+    // A preset is a "show this view of the WHOLE body" action — clear any active
+    // isolation (otherwise e.g. "Full body" stays isolated to a picked region and
+    // only shows a few fragments) and reframe the camera to the full model.
+    setIsolate(false);
+    setIsolateRegion(false);
+    setResetToken((t) => t + 1);
   }, []);
 
   const applyLayerFilter = useCallback((f: LayerFilter) => {
@@ -280,6 +290,12 @@ export function AnatomyExplorer({
     setRegions((prev) =>
       prev.includes(region) ? prev.filter((r) => r !== region) : [...prev, region]
     );
+    // Picking a region is a fresh context: clear any leftover selection and
+    // isolation from a PREVIOUS region/structure, so the "Isolate …" button and
+    // detail panel follow the NEW region instead of the stale old part.
+    setSelectedId(null);
+    setIsolate(false);
+    setIsolateRegion(false);
     // A body region spans muscles, bones AND joints — show every layer so the
     // whole region is visible and highlighted, not just the muscles.
     setLayerState({
@@ -299,6 +315,29 @@ export function AnatomyExplorer({
         : [],
     [regions, resolved]
   );
+
+  // Region(s) to isolate: the selected structure's region, or any picked
+  // regions — so "Isolate region" works from the model, the list, or the region
+  // picker. The kind filter (layer toggles) still restricts which kinds show.
+  const isolateRegionIds = useMemo(() => {
+    if (selected?.region)
+      return resolved.filter((s) => s.region === selected.region).map((s) => s.id);
+    if (regions.length) return regionHighlightIds;
+    return [];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.region, regions, regionHighlightIds, resolved]);
+  const canIsolateRegion = !!selected?.region || regions.length > 0;
+  const isolateRegionLabel = selected?.region
+    ? REGION_LABEL[selected.region] ?? "region"
+    : regions.length === 1
+    ? REGION_LABEL[regions[0]] ?? "region"
+    : "regions";
+
+  const isolateIds = isolate && selectedId
+    ? [selectedId]
+    : isolateRegion && isolateRegionIds.length
+    ? isolateRegionIds
+    : null;
 
   const results = useMemo(() => {
     let r = searchResolved(resolved, query);
@@ -324,6 +363,10 @@ export function AnatomyExplorer({
   const backToRegions = () => {
     setRegions([]);
     setQuery("");
+    // Reset selection + isolation so returning to the region list starts clean.
+    setSelectedId(null);
+    setIsolate(false);
+    setIsolateRegion(false);
   };
 
   // Patient "condition" — structures picked on the 3D model, saved to the body map.
@@ -444,6 +487,23 @@ export function AnatomyExplorer({
                   : `${listed.length} in ${regions.length} region${regions.length > 1 ? "s" : ""}`}
               </p>
             </div>
+
+            {/* Isolate the whole region (respects the kind filter below) */}
+            {regions.length && canIsolateRegion ? (
+              <Button
+                size="sm"
+                variant={isolateRegion ? "default" : "outline"}
+                className="w-full"
+                onClick={() => {
+                  setIsolate(false);
+                  setIsolateRegion((s) => !s);
+                  setFitToken((t) => t + 1);
+                }}
+              >
+                <Focus className="h-4 w-4" />{" "}
+                {isolateRegion ? "Show all" : `Isolate ${isolateRegionLabel}`}
+              </Button>
+            ) : null}
 
             {/* Muscles / bones / joints filter */}
             <div className="flex flex-wrap gap-1.5">
@@ -587,14 +647,17 @@ export function AnatomyExplorer({
             <button
               type="button"
               onClick={() => {
+                setIsolateRegion(false);
                 setIsolate((s) => !s);
-                if (selectedId) setFocusToken((t) => t + 1);
+                setFitToken((t) => t + 1);
               }}
               aria-label="Isolate selected"
               disabled={!selectedId}
               className={cn(
                 "rounded-full p-1.5 transition-colors disabled:opacity-40",
-                isolate && selectedId ? "bg-primary text-primary-foreground" : "hover:bg-accent"
+                (isolate && selectedId) || isolateRegion
+                  ? "bg-primary text-primary-foreground"
+                  : "hover:bg-accent"
               )}
             >
               <Focus className="h-4 w-4" />
@@ -618,11 +681,12 @@ export function AnatomyExplorer({
             visibleLayers={layers}
             showConnective={showConnective}
             xray={xray}
-            isolateStructureId={isolate ? selectedId : null}
+            isolateStructureIds={isolateIds}
             selectedStructureId={selectedId}
             highlightStructureIds={[...regionHighlightIds, ...pinned.map((p) => p.id)]}
             focusStructureId={selectedId}
             focusToken={focusToken}
+            fitVisibleToken={fitToken}
             onSelect={(id) => selectStructure(id, false)}
             onHover={setHoveredId}
             onLoaded={({ counts, names, structures }) => {
@@ -763,18 +827,34 @@ export function AnatomyExplorer({
         {/* Selected structure */}
         <Card className="flex min-h-[20rem] flex-1 flex-col p-4">
           {selectedId && selected ? (
-            <div className="mb-3 flex gap-2">
+            <div className="mb-3 flex flex-wrap gap-2">
               <Button
                 size="sm"
                 variant={isolate ? "default" : "outline"}
                 className="flex-1"
                 onClick={() => {
+                  setIsolateRegion(false);
                   setIsolate((s) => !s);
-                  setFocusToken((t) => t + 1);
+                  setFitToken((t) => t + 1);
                 }}
               >
                 <Focus className="h-4 w-4" /> {isolate ? "Show all" : "Isolate this"}
               </Button>
+              {canIsolateRegion ? (
+                <Button
+                  size="sm"
+                  variant={isolateRegion ? "default" : "outline"}
+                  className="flex-1"
+                  onClick={() => {
+                    setIsolate(false);
+                    setIsolateRegion((s) => !s);
+                    setFocusToken((t) => t + 1);
+                  }}
+                >
+                  <Focus className="h-4 w-4" />{" "}
+                  {isolateRegion ? "Show all" : `Isolate ${isolateRegionLabel}`}
+                </Button>
+              ) : null}
             </div>
           ) : null}
           {selectedId && curated ? (

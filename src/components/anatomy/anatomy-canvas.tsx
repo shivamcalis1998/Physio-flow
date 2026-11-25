@@ -87,7 +87,8 @@ interface SystemProps {
   layerVisible: boolean;
   showConnective: boolean;
   xray: boolean;
-  isolateStructureId: string | null;
+  isolateSet: Set<string> | null;
+  isolateKey: string;
   selectedStructureId: string | null;
   highlightKey: string;
   highlightSet: Set<string>;
@@ -111,7 +112,8 @@ function SystemModel({
   layerVisible,
   showConnective,
   xray,
-  isolateStructureId,
+  isolateSet,
+  isolateKey,
   selectedStructureId,
   highlightKey,
   highlightSet,
@@ -180,7 +182,10 @@ function SystemModel({
 
       let visible = layerVisible;
       if (m.connective && !showConnective) visible = false;
-      if (isolateStructureId) visible = m.structureId === isolateStructureId;
+      // Isolate to a set of structures, still honouring the kind filter (so a
+      // region can be isolated to just its muscles / bones / joints or a mix).
+      if (isolateSet && isolateSet.size)
+        visible = visible && !!m.structureId && isolateSet.has(m.structureId);
       m.mesh.visible = visible;
 
       if (selected) {
@@ -206,7 +211,7 @@ function SystemModel({
         mat.depthWrite = true;
       }
     }
-  }, [meshes, layerVisible, showConnective, xray, isolateStructureId, selectedStructureId, highlightKey, hlColor]);
+  }, [meshes, layerVisible, showConnective, xray, isolateKey, selectedStructureId, highlightKey, hlColor]);
 
   return (
     <primitive
@@ -261,6 +266,7 @@ function Rig({
   resetToken,
   focusStructureId,
   focusToken,
+  fitVisibleToken,
   children,
 }: {
   controls: React.MutableRefObject<any>;
@@ -269,6 +275,7 @@ function Rig({
   resetToken: number;
   focusStructureId: string | null;
   focusToken: number;
+  fitVisibleToken: number;
   children: React.ReactNode;
 }) {
   const group = useRef<THREE.Group>(null);
@@ -307,6 +314,28 @@ function Rig({
     return true;
   };
 
+  // Fly to + frame EVERYTHING currently visible (used after isolate/show-all, so
+  // the camera zooms to and centres exactly what's on screen — not the whole body).
+  const fitVisible = (): boolean => {
+    const g = group.current;
+    if (!g || !ready.current) return false;
+    g.updateWorldMatrix(true, true);
+    const box = new THREE.Box3();
+    g.traverse((o: THREE.Object3D) => {
+      const m = o as THREE.Mesh;
+      if (!(m as THREE.Mesh).isMesh || m.visible === false) return;
+      box.expandByObject(m);
+    });
+    if (box.isEmpty()) return false;
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const [dx, dy, dz] = VIEW_DIR[viewRef.current];
+    const dist = sphere.radius * 3 + 0.2;
+    posTarget.current.copy(sphere.center).add(new THREE.Vector3(dx * dist, dy * dist, dz * dist));
+    lookTarget.current.copy(sphere.center);
+    active.current = true;
+    return true;
+  };
+
   useLayoutEffect(() => {
     const g = group.current;
     if (!g || ready.current) return;
@@ -334,6 +363,15 @@ function Rig({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusToken]);
+
+  // After an isolate / show-all change, frame exactly what's now visible. The
+  // child visibility effects run before this (child effects fire before parent),
+  // so `fitVisible` sees the up-to-date visibility.
+  useEffect(() => {
+    if (!ready.current || fitVisibleToken === 0) return;
+    if (!fitVisible()) applyView(viewRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitVisibleToken]);
 
   useFrame(() => {
     if (!active.current) return;
@@ -590,11 +628,14 @@ export interface AnatomyCanvasProps {
   visibleLayers: Record<AnatomyLayer, boolean>;
   showConnective?: boolean;
   xray: boolean;
-  isolateStructureId: string | null;
+  /** Isolate to one or more structures (region, single part, or a mix). */
+  isolateStructureIds?: string[] | null;
   selectedStructureId: string | null;
   highlightStructureIds?: string[];
   focusStructureId?: string | null;
   focusToken?: number;
+  /** Bumped to re-frame the camera onto whatever is currently visible. */
+  fitVisibleToken?: number;
   /** Callout boxes shown on structures (name + condition + pain). */
   annotations?: AnnotationData[];
   /** When set, tapping a callout shows a "Remove" action that calls this. */
@@ -634,11 +675,12 @@ export function AnatomyCanvas({
   visibleLayers,
   showConnective = false,
   xray,
-  isolateStructureId,
+  isolateStructureIds,
   selectedStructureId,
   highlightStructureIds,
   focusStructureId,
   focusToken = 0,
+  fitVisibleToken = 0,
   annotations,
   onAnnotationRemove,
   onSelect,
@@ -655,6 +697,11 @@ export function AnatomyCanvas({
   const highlightSet = useMemo(
     () => new Set(highlightStructureIds ?? []),
     [highlightKey] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const isolateKey = (isolateStructureIds ?? []).join("|");
+  const isolateSet = useMemo(
+    () => (isolateStructureIds && isolateStructureIds.length ? new Set(isolateStructureIds) : null),
+    [isolateKey] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const [available, setAvailable] = useState<AnatomyModelDef[] | null>(null);
 
@@ -753,6 +800,7 @@ export function AnatomyCanvas({
             resetToken={resetToken}
             focusStructureId={focusStructureId ?? null}
             focusToken={focusToken}
+            fitVisibleToken={fitVisibleToken}
           >
             {available.map((def) => (
               <SystemModel
@@ -769,7 +817,8 @@ export function AnatomyCanvas({
                 }
                 showConnective={showConnective}
                 xray={xray}
-                isolateStructureId={isolateStructureId}
+                isolateSet={isolateSet}
+                isolateKey={isolateKey}
                 selectedStructureId={selectedStructureId}
                 highlightKey={highlightKey}
                 highlightSet={highlightSet}
